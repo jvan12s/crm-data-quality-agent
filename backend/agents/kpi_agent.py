@@ -1,5 +1,6 @@
 """KPI-Knoten: berechnet alle Zahlen des Reports deterministisch mit pandas (kein LLM)."""
 import re
+import warnings
 
 import pandas as pd
 
@@ -38,7 +39,9 @@ def _num(series: pd.Series) -> pd.Series:
 
 
 def _dates(series: pd.Series) -> pd.Series:
-    return pd.to_datetime(series, errors="coerce")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return pd.to_datetime(series, errors="coerce")
 
 
 def _result(d: KpiDefinition, wert=None, basis_n=None, grund=None) -> dict:
@@ -96,7 +99,7 @@ def _start_dates(series: pd.Series) -> pd.Series | None:
     if not _is_numeric(series):
         return _dates(series)
     values = series.dropna()
-    if len(values) and values.between(19000101, 21001231).all():
+    if len(values) and values.between(19000101, 21001231).all() and (values % 1 == 0).all():
         return pd.to_datetime(series.astype("Int64").astype("string"), format="%Y%m%d", errors="coerce")
     return None
 

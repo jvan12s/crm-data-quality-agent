@@ -209,3 +209,9 @@ def test_clv_yyyymmdd_ganzzahl_ist_datum(tmp_path):
 def test_match_kpi_satzzeichen():
     assert match_kpi("Was ist der ARPU?").name == "ARPU"
     assert match_kpi("kündigungsquote?").name == "Churn Rate"
+
+
+def test_clv_nicht_ganzzahlige_werte_im_datumsbereich(tmp_path):
+    p = _csv(tmp_path, {"umsatz_monat": [10, 10], "kunde_seit": [20240101.5, 20230101.0]})
+    k = _by_name(compute_kpis(p, ["CLV"]))["CLV"]  # kein Absturz; als Monate gelesen
+    assert k["berechenbar"] is True
