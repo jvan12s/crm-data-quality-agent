@@ -68,3 +68,61 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Englische Spaltennamen passen nicht zum deutschen CRM-Umfeld der Zielgruppe.
 - **Nachher:** Das Schema entspricht typischen deutschen CSV-Exporten (Excel-kompatibel); `gekuendigt` korreliert plausibel mit wenigen Produkten und lange zurückliegender Aktivität.
 - **Warum:** Realitätsnähe für das Portfolio, und die KPI-Analyse (Kündigungsquote) hat einen sichtbaren Zusammenhang zum Auswerten.
+
+## Task 3 – Qualitätsprüfung
+
+### Outlier-Wrapper repariert
+- **Was:** `detect_outliers` ist jetzt eine normale Funktion; `checking_outliers_semantic` ist das Tool und ruft sie auf.
+- **Vorher:** Der Wrapper `checking_outliers_semantic` gab `None` zurück, und `detect_outliers` war selbst ein `@tool`.
+- **Problem:** Die Ausreißerprüfung lieferte nie ein Ergebnis, und ein Tool, das ein anderes Tool aufruft, ist unnötig kompliziert.
+- **Nachher:** Der Wrapper gibt das Ergebnis zurück, inklusive der Liste `outlier_columns` mit den als problematisch bewerteten Spalten.
+- **Warum:** Die Ausreißer-Spalten braucht die Bereinigung später, und so ist die Logik einzeln testbar.
+
+### Ergebnis-Aggregation statt "low"-Suche
+- **Was:** `merge_check_results` fasst alle Tool-Ergebnisse zusammen; "low", sobald irgendein Check "low" meldet.
+- **Vorher:** Die Qualität hing davon ab, ob das Wort "low" im LLM-Antworttext vorkommt.
+- **Problem:** Ein Substring-Test ist zufällig (zum Beispiel "slowly" enthält "low"), und die Tool-Ergebnisse flossen gar nicht ein.
+- **Nachher:** Qualität, `quality_result`, `issues` (ohne Duplikate) und `outlier_columns` kommen deterministisch aus den Tool-Ergebnissen.
+- **Warum:** Dasselbe CSV muss immer dasselbe Ergebnis liefern, unabhängig von der Formulierung des Modells.
+
+### Deterministischer Fallback und Pfad-Override
+- **Was:** `check()` führt jedes Pflicht-Tool aus `REQUIRED_CHECKS` selbst aus, wenn das LLM es nicht aufgerufen hat, und setzt `csv_path` immer auf `state.raw_data`.
+- **Vorher:** Es liefen nur die Tools, die das LLM zufällig wählte, mit dem Pfad, den es sich ausdachte.
+- **Problem:** Lokale Modelle vergessen Tools oder erfinden Pfade, dann bleiben Fehler unentdeckt oder der Lauf bricht ab.
+- **Nachher:** Die Tool-Schleife bleibt, aber alle vier Prüfungen laufen immer, auf der richtigen Datei.
+- **Warum:** Die Prüfung ist damit vollständig, auch wenn das Modell schwach ist.
+
+### NaN-Check durch Konsistenzprüfungen ersetzt
+- **Was:** `checking_NaN_values` entfällt; neu sind `checking_inconsistent_categories` und `checking_duplicates`.
+- **Vorher:** Es gab zwei fast gleiche Prüfungen auf fehlende Werte (`isnull` und `isna` sind dasselbe).
+- **Problem:** Doppelte Arbeit, aber uneinheitliche Schreibweisen und Duplikate wurden nie gefunden.
+- **Nachher:** Kategorien werden nach `strip().casefold()` gruppiert und Schreibvarianten gemeldet; exakte Duplikate werden gezählt.
+- **Warum:** Das sind typische CRM-Fehler, die später Kennzahlen verfälschen würden.
+
+### Toolnamen im Prompt
+- **Was:** `check_template.py` nennt die vier Tools exakt beim Namen und verlangt kein "quality_result im State" mehr.
+- **Vorher:** Der Prompt nannte `checking_outliers`, das Tool heißt aber anders, und `checking_NaN_values`.
+- **Problem:** Ein Modell kann kein Tool aufrufen, das es unter diesem Namen nicht gibt.
+- **Nachher:** Die Namen im Prompt stimmen mit den gebundenen Tools überein; zudem bekommt das LLM jetzt das berechnete Schema statt leerer State-Werte.
+- **Warum:** Weniger Fehlaufrufe, und das Modell kennt die Daten, die es prüft.
+
+### `eval` durch `ast.literal_eval`
+- **Was:** `select_outlier_columns` parst die LLM-Antwort mit `ast.literal_eval`.
+- **Vorher:** `eval` führte den Antworttext als Python-Code aus.
+- **Problem:** Eine manipulierte oder fehlerhafte Modellantwort könnte beliebigen Code ausführen.
+- **Nachher:** Nur Python-Literale (Listen, Strings) werden gelesen; alles andere fällt auf alle numerischen Spalten zurück.
+- **Warum:** Modelloutput ist nicht vertrauenswürdig und darf nie als Code laufen.
+
+### `read_csv_auto`
+- **Was:** Alle `pd.read_csv`-Aufrufe in `backend/` nutzen `helper.read_csv_auto`.
+- **Vorher:** Delimiter wurde erkannt, aber Encoding nicht behandelt.
+- **Problem:** Excel-Exporte mit BOM ergeben eine Spalte `﻿kunden_id`, und cp1252-Dateien (Umlaute) brechen mit `UnicodeDecodeError`.
+- **Nachher:** Lesen mit `utf-8-sig`, bei Fehler mit `cp1252`.
+- **Warum:** Deutsche Excel-CSV-Exporte funktionieren so ohne manuelle Nacharbeit.
+
+### State-Defaults
+- **Was:** `DataReportState` hat für alle Felder Defaults und das neue Feld `outlier_columns`; der auskommentierte `initial_state`-Block ist entfernt.
+- **Vorher:** `request`, `messages`, `quality`, `quality_result` und `issues` waren Pflichtfelder, `df_summary` und `inferred_types` hatten `None` bei falschem Typ.
+- **Problem:** Jeder Test und jeder Aufruf musste alle Felder setzen; die Typen stimmten nicht.
+- **Nachher:** `DataReportState(raw_data=pfad)` genügt, die Optional-Typen sind korrekt.
+- **Warum:** Einfachere Nutzung und Tests, ehrlichere Typen.

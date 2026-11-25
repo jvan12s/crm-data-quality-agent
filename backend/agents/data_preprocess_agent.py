@@ -5,7 +5,7 @@ from langchain_core.tools import tool
 from backend.models.llm_model import model
 from backend.templates.preprocess_template import preprocess_prompt
 from langchain_core.messages import HumanMessage, ToolMessage
-from backend.helper import detect_delimiter
+from backend.helper import detect_delimiter, read_csv_auto
 from typing import Dict
 
 #path preprocessed data
@@ -13,7 +13,7 @@ preprocess_path = "Test_daten/"
 
 def coerce_types(processed_data: str, inferred: Dict[str, str]):
     sep = detect_delimiter(processed_data)
-    df = pd.read_csv(processed_data, sep=sep)
+    df = read_csv_auto(processed_data)
     for col, t in inferred.items():
         if col not in df.columns:
             continue
@@ -38,7 +38,7 @@ def fix(state:DataReportState) -> dict:
     #test inferred types
     print("typen infered:", state.inferred_types)
     sep = detect_delimiter(state.raw_data)
-    df = pd.read_csv(state.raw_data, sep=sep)
+    df = read_csv_auto(state.raw_data)
     preprocessed_file_path = preprocess_path + "preprocessed_data.csv"
     df.to_csv(preprocessed_file_path, index=False, sep=sep)
     state.processed_data = preprocessed_file_path
@@ -122,7 +122,7 @@ def fix_missing_values(processed_data: str,
         - "processed_data": str (path to the cleaned CSV file)
     """
     sep = detect_delimiter(processed_data)
-    df = pd.read_csv(processed_data, sep=sep)
+    df = read_csv_auto(processed_data)
 
     issues: list[str] = []
 
@@ -203,7 +203,7 @@ def fix_outliers(processed_data: str):
     """
 
     sep = detect_delimiter(processed_data)
-    df = pd.read_csv(processed_data, sep=sep)
+    df = read_csv_auto(processed_data)
 
     numeric_cols = df.select_dtypes(include=['float64', 'int64']).columns
     for col in numeric_cols:
