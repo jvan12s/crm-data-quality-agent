@@ -24,6 +24,7 @@ class DataReportState(BaseModel):
     quality: QualityLevel = "low"
     quality_result: bool = False
     kpi: List[str] = []
+    kpi_results: Optional[dict] = None
     raw_data: Any = None       # z. B. DataFrame oder Pfad
     processed_data: Any = None
     report: str | None = None
