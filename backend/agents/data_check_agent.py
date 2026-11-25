@@ -8,7 +8,7 @@ from backend.templates.check_template import check_prompt
 #from templates.base_template import base_prompt
 from langchain_core.messages import HumanMessage
 from langchain_core.messages import ToolMessage
-from backend.helper import detect_delimiter, find_inconsistent_categories, llm_judge_outliers, read_csv_auto, safe_invoke, select_outlier_columns, take_llm_warnings
+from backend.helper import detect_delimiter, find_inconsistent_categories, is_protected_column, llm_judge_outliers, read_csv_auto, safe_invoke, select_outlier_columns, take_llm_warnings
 import json
 
 
@@ -389,6 +389,8 @@ def detect_outliers(csv_path: str, z_threshold: float = 3.0) -> dict:
 
     # 2) LLM wählen lassen, welche Spalten sinnvoll sind
     candidate_cols = select_outlier_columns(llm, df)
+    # Geschützte Spalten (ID, Ziel-/Flag-, Datumsspalten) nie beurteilen, egal was das LLM wählt
+    candidate_cols = [c for c in candidate_cols if c in df.columns and not is_protected_column(c, df[c])]
     if not candidate_cols:
         return {
             "quality_result": True,

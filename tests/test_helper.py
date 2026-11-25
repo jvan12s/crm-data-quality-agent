@@ -27,7 +27,8 @@ def test_select_outlier_columns_literal_eval(fake_llm, tmp_path, monkeypatch):
     called = []
     import os
     monkeypatch.setattr(os, "system", lambda *a: called.append(a))
-    assert select_outlier_columns(llm, _df()) == ["kunden_id", "alter"]
+    # Fallback: alle numerischen, nicht geschützten Spalten (kunden_id ist geschützt)
+    assert select_outlier_columns(llm, _df()) == ["alter"]
     assert called == []
 
 

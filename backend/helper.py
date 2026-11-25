@@ -132,8 +132,9 @@ def is_protected_column(name: str, series: pd.Series) -> bool:
 
 def select_outlier_columns(model, df) -> list[str]:
     columns = list(df.columns)
-    # Optional: gleich numerische Spalten vorfiltern
-    num_cols = df.select_dtypes(include=["number"]).columns.tolist()
+    # Nur numerische, nicht geschützte Spalten (IDs, Ziel-/Flag-, Datumsspalten nie prüfen)
+    num_cols = [c for c in df.select_dtypes(include=["number"]).columns
+                if not is_protected_column(c, df[c])]
 
     prompt = f"""
 Du bekommst die Spaltennamen eines DataFrames.
@@ -160,14 +161,12 @@ Beispiel: ["account_balance", "product_count"]
 
     resp = safe_invoke(model, [HumanMessage(content=prompt)], context="Auswahl der Ausreißer-Spalten")
     if resp is None:
-        return num_cols  # Fallback: alle numerischen Spalten
-    # Erwartet, dass das Modell eine gültige Python-Liste zurückgibt
-    try:
-        selected = ast.literal_eval(resp.content)
-        if not isinstance(selected, (list, tuple)):
-            raise ValueError("keine Liste")
-    except Exception:
-        selected = num_cols  # Fallback: alle numerischen Spalten
+        return num_cols  # Fallback: alle numerischen, nicht geschützten Spalten
+    # Liste aus der Antwort lesen (reine Liste, Code-Fence oder Liste im Fließtext)
+    content = resp.content if isinstance(resp.content, str) else str(resp.content)
+    selected = _parse_name_list(content)
+    if selected is None:
+        selected = num_cols  # Fallback: alle numerischen, nicht geschützten Spalten
 
     return [c for c in selected if c in num_cols]
 

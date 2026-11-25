@@ -330,6 +330,8 @@ def fix_outliers(processed_data: str, columns: list[str] | None = None) -> dict:
     for col in columns or []:
         if col not in df.columns or not pd.api.types.is_numeric_dtype(df[col]):
             continue
+        if is_protected_column(col, df[col]):
+            continue  # zweite Absicherung: ID-, Ziel-/Flag- und Datumsspalten nie verändern
         mask = zscore_outlier_mask(df[col])
         n = int(mask.sum())
         if n:
