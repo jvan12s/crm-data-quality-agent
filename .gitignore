@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+local_llm/
+.pytest_cache/
+.ruff_cache/
+
+# Lokale Konfiguration
+.env
+
+# Laufzeit-Ausgaben und hochgeladene Dateien
+output/
+Test_daten/
+data/uploads/
+
+# macOS / Editor
+.DS_Store
+.vscode/
