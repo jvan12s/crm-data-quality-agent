@@ -319,3 +319,11 @@ Anlass: Der erste echte Lauf mit `ministral-3:3b` dauerte 207,6 s (Prüfung 76,2
 - **Problem:** Gemischtsprachiger Report und viel Rauschen im Bereinigungsprotokoll.
 - **Nachher:** Deutscher Report, Protokoll nur mit echten Änderungen.
 - **Warum:** Lesbarkeit für Fachanwender.
+
+## Task 7 – Oberfläche
+
+- **Was:** `frontend/app.py` ist die Vorführ-Oberfläche: Upload oder Button "Beispieldaten verwenden", Felder "Fragestellung" und "KPIs", Lauf über `app.stream(...)` mit Fortschrittsanzeige und Laufzeit je Knoten, Ergebnis in den Tabs "Report", "Kennzahlen" und "Datenqualität & Bereinigung", Downloads `report.md` und bereinigte CSV. Die Logik steht testbar in `frontend/ui_helpers.py`; die Knotennamen (`NODE_LABELS`) stehen einmal in `backend/node_labels.py` und werden auch von `scripts/run_pipeline.py` genutzt.
+- **Vorher:** Die Eingaben wurden ignoriert (Fragestellung und KPI-Liste fest im Code), der Upload landete im Repo-Ordner `data/`, es gab keine Fortschrittsanzeige (nur `invoke`), und Fehler erschienen als Stacktrace.
+- **Problem:** Ein Lauf dauert auf der CPU etwa 3-4 Minuten; ohne Fortschritt wirkt die Oberfläche eingefroren. Hochgeladene Kundendaten im Repo-Ordner sind außerdem ein Datenschutz- und Versionierungsrisiko.
+- **Nachher:** Eingaben fließen in den Startzustand. Uploads liegen unter `<OUTPUT_DIR>/uploads/` mit bereinigtem Basisnamen (kein Pfad-Trick, Sonderzeichen werden zu `_`). Jeder Knoten meldet sich mit seiner Dauer, am Ende steht die Gesamtlaufzeit. Warnungen zu nicht verifizierten Zahlen stehen über dem Report, KI-Hinweise (`llm_warnings`) im Datenqualitäts-Tab. "Ollama nicht erreichbar" und "Modell nicht installiert" erscheinen als verständliche Meldung mit dem passenden `ollama pull`-Befehl. Die Kommandozeile nutzt jetzt dieselben Knotennamen.
+- **Warum:** Die Fortschrittsanzeige macht die Wartezeit nachvollziehbar; die Hilfsfunktionen ohne Streamlit-Abhängigkeit sind einzeln testbar. Die Ergebnisse liegen in `st.session_state`, damit ein Klick auf einen Download-Button sie nicht löscht.

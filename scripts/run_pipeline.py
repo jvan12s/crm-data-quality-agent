@@ -14,14 +14,7 @@ if str(ROOT) not in sys.path:  # direkter Aufruf als Skript: Projektwurzel impor
     sys.path.insert(0, str(ROOT))
 
 from backend import config  # noqa: E402
-
-NODE_LABELS = {
-    "Check": "Datenqualität prüfen",
-    "preprocess": "Bereinigung",
-    "kpi": "Kennzahlen berechnen",
-    "analysis": "KI-Analyse",
-    "report": "Report erstellen",
-}
+from backend.node_labels import NODE_LABELS  # noqa: E402
 
 
 def parse_args(argv=None) -> argparse.Namespace:
