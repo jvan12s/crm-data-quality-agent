@@ -1,10 +1,9 @@
 """KPI-Knoten: berechnet alle Zahlen des Reports deterministisch mit pandas (kein LLM)."""
 import re
-import warnings
 
 import pandas as pd
 
-from backend.helper import is_protected_column, read_csv_auto
+from backend.helper import is_protected_column, parse_dates, read_csv_auto
 from backend.kpi_catalog import KPI_CATALOG, KpiDefinition, match_kpi
 from backend.state import DataReportState
 
@@ -27,11 +26,15 @@ def _r(value, digits=2):
     return round(float(value), digits)
 
 
-def _find(df: pd.DataFrame, pattern: str) -> str | None:
-    for col in df.columns:
-        if re.search(pattern, str(col).casefold()):
-            return col
-    return None
+def _find(df: pd.DataFrame, pattern: str, prefer: str | None = None, numeric: bool = True) -> str | None:
+    """Erste passende Spalte. Bei mehreren Treffern zuerst numerische Spalten (numeric=True; nicht bei
+    Datumsspalten), darunter zuerst solche, deren Name `prefer` enthält (z. B. "monat" für ARPU/CLV)."""
+    matches = [col for col in df.columns if re.search(pattern, str(col).casefold())]
+    if numeric:
+        matches = [col for col in matches if _is_numeric(df[col])] or matches
+    if prefer:
+        matches = [col for col in matches if prefer in str(col).casefold()] or matches
+    return matches[0] if matches else None
 
 
 def _num(series: pd.Series) -> pd.Series:
@@ -39,9 +42,7 @@ def _num(series: pd.Series) -> pd.Series:
 
 
 def _dates(series: pd.Series) -> pd.Series:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        return pd.to_datetime(series, errors="coerce")
+    return parse_dates(series)  # deutsche und ISO-Daten mit festem Format
 
 
 def _result(d: KpiDefinition, wert=None, basis_n=None, grund=None) -> dict:
@@ -66,8 +67,8 @@ def _no_values(d: KpiDefinition) -> dict:
     return _result(d, grund="keine gültigen Werte in der passenden Spalte")
 
 
-def _mean_kpi(d: KpiDefinition, df: pd.DataFrame, pattern: str) -> dict:
-    col = _find(df, pattern)
+def _mean_kpi(d: KpiDefinition, df: pd.DataFrame, pattern: str, prefer: str | None = None) -> dict:
+    col = _find(df, pattern, prefer)
     if col is None:
         return _missing(d, pattern)
     values = _num(df[col]).dropna()
@@ -106,12 +107,12 @@ def _start_dates(series: pd.Series) -> pd.Series | None:
 
 def _stichtag(df: pd.DataFrame):
     """R-PF3: Maximum der Aktivitätsspalte, sonst Maximum der Kundenbeginn-Spalte."""
-    col = _find(df, PAT_ACTIVITY)
+    col = _find(df, PAT_ACTIVITY, numeric=False)
     if col is not None:
         mx = _dates(df[col]).max()
         if not pd.isna(mx):
             return mx
-    col = _find(df, PAT_START)
+    col = _find(df, PAT_START, numeric=False)
     if col is not None:
         parsed = _start_dates(df[col])
         if parsed is not None and not pd.isna(parsed.max()):
@@ -120,7 +121,7 @@ def _stichtag(df: pd.DataFrame):
 
 
 def _clv(d: KpiDefinition, df: pd.DataFrame) -> dict:
-    rev, start = _find(df, PAT_REVENUE), _find(df, PAT_START)
+    rev, start = _find(df, PAT_REVENUE, "monat"), _find(df, PAT_START, numeric=False)
     if rev is None or start is None:
         return _missing(d, PAT_REVENUE, PAT_START)
     parsed = _start_dates(df[start])
@@ -148,7 +149,7 @@ def _activity_days(df: pd.DataFrame, col: str):
 
 
 def _active_rate(d: KpiDefinition, df: pd.DataFrame) -> dict:
-    col = _find(df, PAT_ACTIVITY)
+    col = _find(df, PAT_ACTIVITY, numeric=False)
     if col is None:
         return _missing(d, PAT_ACTIVITY)
     _, days = _activity_days(df, col)
@@ -161,7 +162,7 @@ def _compute(d: KpiDefinition, df: pd.DataFrame) -> dict:
     if d.name == "Churn Rate":
         return _churn(d, df)
     if d.name == "ARPU":
-        return _mean_kpi(d, df, PAT_REVENUE)
+        return _mean_kpi(d, df, PAT_REVENUE, "monat")
     if d.name == "CLV":
         return _clv(d, df)
     if d.name == "Aktive-Kunden-Quote":
@@ -202,13 +203,15 @@ def _categories(df: pd.DataFrame) -> dict:
 
 
 def _per_category(df: pd.DataFrame, kategorien: dict, numerisch: dict) -> dict:
+    """Kategorie -> Zahlenspalte -> Ausprägung -> {"mittelwert", "median"} (Median robust gegen Extremwerte)."""
     out = {}
     for cat in kategorien:
         per = {}
         for num in numerisch:
-            means = df.groupby(cat)[num].mean().dropna()
-            if not means.empty:
-                per[num] = {str(k): _r(v) for k, v in means.items()}
+            stats = df.groupby(cat)[num].agg(["mean", "median"]).dropna(how="all")
+            if not stats.empty:
+                per[num] = {str(k): {"mittelwert": _r(row["mean"]), "median": _r(row["median"])}
+                            for k, row in stats.iterrows()}
         if per:
             out[cat] = per
     return out

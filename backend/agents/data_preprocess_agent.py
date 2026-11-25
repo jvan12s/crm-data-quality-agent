@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage
 from backend.helper import (
     find_inconsistent_categories,
     is_protected_column,
+    parse_dates,
     read_csv_with_sep,
     safe_invoke,
     take_llm_warnings,
@@ -74,7 +75,7 @@ def coerce_types(processed_data: str, inferred: Dict[str, str]) -> list[str]:
             elif key in ("float64", "float", "numeric"):
                 new = pd.to_numeric(df[col], errors="coerce").astype("float64")
             elif key == "datetime":
-                new = pd.to_datetime(df[col], errors="coerce")
+                new = parse_dates(df[col])  # deutsche/ISO-Daten mit festem Format
             elif key == "boolean":
                 new = _to_boolean(df[col])
             elif key == "string":
@@ -330,6 +331,8 @@ def fix_outliers(processed_data: str, columns: list[str] | None = None) -> dict:
     for col in columns or []:
         if col not in df.columns or not pd.api.types.is_numeric_dtype(df[col]):
             continue
+        if is_protected_column(col, df[col]):
+            continue  # zweite Absicherung: ID-, Ziel-/Flag- und Datumsspalten nie verändern
         mask = zscore_outlier_mask(df[col])
         n = int(mask.sum())
         if n:

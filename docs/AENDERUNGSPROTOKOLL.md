@@ -15,6 +15,7 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - Task 7 – Oberfläche
 - Task 7b – Feinschliff nach dem Live-Test
 - Task 8 – Dokumentation
+- Abschlussprüfung – Korrekturen
 
 ## Task 1 – Projektgerüst, Konfiguration, Test-Infrastruktur, CI
 
@@ -367,3 +368,48 @@ Anlass: echte Fehlalarme im Live-Test mit `ministral-3:3b` (139 s): "26.900 €"
 - **Problem:** Ohne Dokumentation ist das Projekt für Außenstehende (z. B. im Portfolio) weder verständlich noch nachvollziehbar, und die Grenzen des kleinen Modells blieben unausgesprochen.
 - **Nachher:** Ein frischer Klon lässt sich nach dem README starten; Laufzeiten stehen mit Hardware-Angabe da, die Grenzen sind offen benannt, auch mit einem echten Fehler aus dem Beispielreport (falsch zugeordnete Kennzahl).
 - **Warum:** Ehrliche Angaben aus echten Läufen sind glaubwürdiger als Werbeversprechen; der Beispielreport bleibt bewusst unredigiert. Die GIF-Datei ist eine vorläufige Aufnahme und wird später unter demselben Pfad ersetzt.
+
+## Abschlussprüfung – Korrekturen
+
+Anlass: Die abschließende Prüfung des gesamten Branches fand Wege, auf denen das zentrale Versprechen brach (kein falscher Wert als „belegt“, keine stille Zerstörung von Daten). Jeder Punkt hat einen Test in `tests/test_abschlusspruefung.py`, der ohne die Korrektur fehlschlägt.
+
+### I1 – Geschützte Spalten nie im Ausreißer-Pfad
+- **Was:** `detect_outliers` filtert geschützte Spalten (ID, Ziel-/Flag-, Datumsspalten) aus den Kandidaten, bevor z-Score und Urteil laufen; `fix_outliers` prüft dasselbe noch einmal; `select_outlier_columns` liest die Antwort mit `_parse_name_list` und zeigt dem Modell nur numerische, nicht geschützte Spalten.
+- **Vorher:** Eine Antwort in Code-Fences (```` ```python [...] ``` ````) war für `ast.literal_eval` unlesbar; der Fallback nahm alle numerischen Spalten, auch `gekuendigt`. Bei niedriger Churn-Quote haben die 1-Werte |z| > 3, und das Modell konnte sie als „unplausibel“ einstufen.
+- **Problem:** Bei 4 % Churn wurden alle Kündigungen als fehlend markiert; die Churn Rate fiel von 4 % auf 0 % und stand trotzdem als berechneter Wert im Report.
+- **Nachher:** `gekuendigt` bleibt unverändert, die Churn Rate bleibt 4,0 % (n = 400), egal was das Modell wählt oder urteilt.
+- **Warum:** Geschützte Spalten waren bisher nur beim Auffüllen und Löschen geschützt; der Ausreißer-Pfad ist der dritte Weg, auf dem sie verändert werden konnten. Zwei Absicherungen, weil das Modell die Spaltenliste liefert.
+
+### I2 – Deutsche Datumsformate
+- **Was:** Neuer Helfer `helper.parse_dates`: Sehen mindestens 80 % der Werte wie `31.10.2026` aus, wird mit `%d.%m.%Y` gelesen, bei ISO (`2026-10-31…`) mit ISO-Format, sonst wie bisher. Genutzt in der KPI-Berechnung, in `infer_column_types` und in der Typumwandlung `coerce_types`.
+- **Vorher:** pandas riet das Format; `05.10.2026` wurde zum 10. Mai, `31.10.2026` zu „kein Datum“. Die Typerkennung kannte nur ISO.
+- **Problem:** Stichtag in der Zukunft (9.12.2026), Aktive-Kunden-Quote 25 % mit n = 4 statt 50 % mit n = 6, CLV mit falschen Monaten – alles als berechnet ausgewiesen.
+- **Nachher:** Stichtag 31.10.2026, Aktive-Kunden-Quote 50 % (n = 6); die Spalte wird als `datetime` erkannt und ohne Vertauschung umgewandelt.
+- **Warum:** CRM-Exporte aus deutschen Systemen nutzen fast immer `TT.MM.JJJJ`; ein festes Format verhindert stille Tag/Monat-Vertauschungen. Die YYYYMMDD-Ganzzahl-Logik aus Task 5 bleibt unverändert.
+
+### I3 – Zahlenprüfung bei Prozenten
+- **Was:** (a) Ganze Zahlen 0–10 werden mit `%` geprüft („5 %“). (b) Prozentangaben gelten nur durch KPI-Werte, Anteile (|x| ≤ 1) × 100 und Zahlen, die in Befunden/Bereinigung selbst mit `%` stehen, als belegt. (c) Ganze Zahlen ab 1000 ohne Nachkommastellen gelten auch abgeschnitten als belegt (23.417 für 23.417,51). (d) Die Endnullen-Toleranz beträgt höchstens 10 % des Textwerts.
+- **Vorher:** Eine Prozentangabe galt als belegt, sobald irgendeine Zählung, ein Alter oder Mittelwert passte („90 %“ durch das Maximalalter 90); „5 %“ wurde gar nicht geprüft; „30.000 €“ galt gegen 26.896,89 als belegt, „23.417 €“ nicht.
+- **Problem:** Gemessen auf einem Demo-Lauf galten 28 % zufälliger ganzzahliger Prozentangaben (11–99 %) als belegt – der Warnhinweis versprach mehr, als er hielt.
+- **Nachher:** Derselbe Messwert liegt bei 4,7 % (Prozent mit einer Nachkommastelle: 6,5 % → 2,4 %). „37 %“, „5 %“, „90 %“ und „30.000“ werden markiert, „21 %“ (Churn 21,05), „12 %“ (Aktive-Quote 12,24), „23.417“ und „26.900“ nicht. Die Zusammenfassung im Beispielreport erzeugt keine neue Markierung.
+- **Warum:** Eine Prozentangabe ist eine Aussage über einen Anteil; sie kann nur durch einen Anteil belegt sein. Die 10-%-Grenze hält die Rundungstoleranz bei sehr runden Zahlen in einem sinnvollen Rahmen.
+
+### I4 – Absturzpfade durch Modellausgaben
+- **Was:** `check()` übergibt den Prüfwerkzeugen nur noch `{"csv_path": …}` (wie `fix()`), die z-Score-Schwelle bleibt fest 3; `safe_invoke` fängt zusätzlich `OutputParserException` von LangChain ab.
+- **Vorher:** Die Argumente des Modells wurden durchgereicht; `z_threshold: "hoch"` ließ die Prüfung mit einem Validierungsfehler abstürzen, eine niedrige Schwelle hätte die Ausreißer-Prüfung verfälscht. Eine `OutputParserException` brach den ganzen Lauf ab.
+- **Problem:** Eine einzige fehlerhafte Modellantwort beendete die Analyse ohne Report.
+- **Nachher:** Fehlerhafte Argumente werden ignoriert, die Parser-Ausnahme fällt mit derselben deutschen Warnung auf das regelbasierte Verfahren zurück. Verbindungsfehler und ein fehlendes Modell (404) werden weiterhin angezeigt.
+- **Warum:** Das Modell entscheidet nur, *welche* Prüfung läuft, nicht *wie*; Schwelle und Pfad sind fachliche Festlegungen.
+
+### I5 – Median je Kategorie
+- **Was:** `je_kategorie[kategorie][spalte]` liefert je Ausprägung `{"mittelwert": …, "median": …}`; der Analyse-Prompt sagt: „Für Vergleiche zwischen Gruppen den Median verwenden; Mittelwerte können durch einzelne Extremwerte verzerrt sein.“
+- **Vorher:** Nur Mittelwerte je Gruppe.
+- **Problem:** Ein einzelner Kunde mit 2,5 Mio. € Einlagen hebt den Mittelwert seiner Gruppe stark an; das Modell zog daraus Gruppenvergleiche, die für typische Kunden nicht stimmen.
+- **Nachher:** Beide Werte stehen zur Verfügung; die Zahlenprüfung liest sie automatisch mit (Quellen werden rekursiv gesammelt). Die Oberfläche liest `je_kategorie` nicht und musste nicht angepasst werden.
+- **Warum:** Der Median ist gegen Ausreißer robust und passt zur Median-Imputation der Bereinigung.
+
+### Kleinere Korrekturen
+- **M1:** `find_inconsistent_categories` erkennt Textspalten über `is_object_dtype`/`is_string_dtype` und damit auch den neuen pandas-3-Datentyp `str`.
+- **M2:** `_find` bevorzugt bei mehreren passenden Spalten numerische (z. B. `gekuendigt` vor `churn_grund`), für ARPU und CLV Spalten mit „monat“ im Namen (`umsatz_monat_eur` vor `umsatz_jahr_eur`). Für Datumsspalten (Aktivität, Kundenbeginn) gilt die Bevorzugung numerischer Spalten bewusst nicht.
+- **M3:** `.streamlit/config.toml` schaltet die Nutzungsstatistik von Streamlit ab (`gatherUsageStats = false`).
+- **M4:** README: Bereinigung vollständig beschrieben (Spalten mit mehr als 70 % fehlenden Werten werden entfernt, außer geschützte; Textspalten mit dem häufigsten Wert aufgefüllt), Grenzen der Zahlenprüfung aktualisiert, Median-Vergleich und abgeschaltete Telemetrie erwähnt.

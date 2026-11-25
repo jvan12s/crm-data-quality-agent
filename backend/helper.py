@@ -2,8 +2,10 @@ import ast
 import csv
 import json
 import re
+import warnings
 
 import pandas as pd
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage
 from ollama import ResponseError
 
@@ -22,7 +24,8 @@ def take_llm_warnings() -> list[str]:
 def safe_invoke(llm, messages, *, context: str):
     """
     Ruft das LLM auf und gibt die Antwort zurück, bei fehlerhafter Modellantwort None
-    (z. B. kaputtes Tool-Call-JSON: ollama.ResponseError oder JSONDecodeError) plus
+    (z. B. kaputtes Tool-Call-JSON: ollama.ResponseError, JSONDecodeError oder
+    OutputParserException von LangChain) plus
     einen deutschen Hinweis in der Sammelstelle.
     Verbindungsfehler und ein fehlendes Modell (Status 404) werden bewusst NICHT
     abgefangen, damit die Oberfläche sie anzeigen kann.
@@ -33,7 +36,7 @@ def safe_invoke(llm, messages, *, context: str):
         if e.status_code == 404:
             raise
         reason = e.error
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, OutputParserException) as e:
         reason = str(e)
     print(f"LLM-Antwort fehlerhaft ({context}): {reason}")
     _LLM_WARNINGS.append(
@@ -88,8 +91,8 @@ def find_inconsistent_categories(df: pd.DataFrame) -> dict[str, list[list[str]]]
     found: dict[str, list[list[str]]] = {}
     for col in df.columns:
         series = df[col].dropna()
-        if series.dtype != object and str(series.dtype) != "string":
-            continue
+        if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
+            continue  # nur Textspalten (object, "string" und der pandas-3-Typ "str")
         if series.nunique() > 50:
             continue
         groups: dict[str, set[str]] = {}
@@ -130,10 +133,47 @@ def is_protected_column(name: str, series: pd.Series) -> bool:
     return any(part in n for part in _DATE_PARTS)
 
 
+_DE_DATE = r"^\d{1,2}\.\d{1,2}\.\d{4}$"   # 31.10.2026
+_ISO_DATE_START = r"^\d{4}-\d{2}-\d{2}"      # 2026-10-31 (auch mit Uhrzeit)
+_DATE_FORMAT_SHARE = 0.8
+
+
+def date_format(series: pd.Series) -> str | None:
+    """
+    Erkennt das Datumsformat einer Textspalte: "%d.%m.%Y" (deutsch) bzw. "ISO8601", wenn
+    mindestens 80 % der nicht fehlenden Werte so aussehen; sonst None.
+    """
+    text = series.dropna().astype(str).str.strip()
+    if text.empty:
+        return None
+    if text.str.match(_DE_DATE).mean() >= _DATE_FORMAT_SHARE:
+        return "%d.%m.%Y"
+    if text.str.match(_ISO_DATE_START).mean() >= _DATE_FORMAT_SHARE:
+        return "ISO8601"
+    return None
+
+
+def parse_dates(series: pd.Series) -> pd.Series:
+    """
+    Wandelt eine Spalte in Datumswerte um; nicht lesbare Werte werden NaT.
+    Deutsche (31.10.2026) und ISO-Daten werden mit festem Format gelesen, damit Tag und Monat
+    nie vertauscht werden. Sonst entscheidet pandas wie bisher (Warnung lokal unterdrückt).
+    """
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return series
+    fmt = date_format(series)
+    if fmt is not None:
+        return pd.to_datetime(series.astype("string").str.strip(), format=fmt, errors="coerce")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return pd.to_datetime(series, errors="coerce")
+
+
 def select_outlier_columns(model, df) -> list[str]:
     columns = list(df.columns)
-    # Optional: gleich numerische Spalten vorfiltern
-    num_cols = df.select_dtypes(include=["number"]).columns.tolist()
+    # Nur numerische, nicht geschützte Spalten (IDs, Ziel-/Flag-, Datumsspalten nie prüfen)
+    num_cols = [c for c in df.select_dtypes(include=["number"]).columns
+                if not is_protected_column(c, df[c])]
 
     prompt = f"""
 Du bekommst die Spaltennamen eines DataFrames.
@@ -160,14 +200,12 @@ Beispiel: ["account_balance", "product_count"]
 
     resp = safe_invoke(model, [HumanMessage(content=prompt)], context="Auswahl der Ausreißer-Spalten")
     if resp is None:
-        return num_cols  # Fallback: alle numerischen Spalten
-    # Erwartet, dass das Modell eine gültige Python-Liste zurückgibt
-    try:
-        selected = ast.literal_eval(resp.content)
-        if not isinstance(selected, (list, tuple)):
-            raise ValueError("keine Liste")
-    except Exception:
-        selected = num_cols  # Fallback: alle numerischen Spalten
+        return num_cols  # Fallback: alle numerischen, nicht geschützten Spalten
+    # Liste aus der Antwort lesen (reine Liste, Code-Fence oder Liste im Fließtext)
+    content = resp.content if isinstance(resp.content, str) else str(resp.content)
+    selected = _parse_name_list(content)
+    if selected is None:
+        selected = num_cols  # Fallback: alle numerischen, nicht geschützten Spalten
 
     return [c for c in selected if c in num_cols]
 

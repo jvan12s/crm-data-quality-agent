@@ -8,7 +8,7 @@ from backend.templates.check_template import check_prompt
 #from templates.base_template import base_prompt
 from langchain_core.messages import HumanMessage
 from langchain_core.messages import ToolMessage
-from backend.helper import detect_delimiter, find_inconsistent_categories, llm_judge_outliers, read_csv_auto, safe_invoke, select_outlier_columns, take_llm_warnings
+from backend.helper import date_format, detect_delimiter, find_inconsistent_categories, is_protected_column, llm_judge_outliers, parse_dates, read_csv_auto, safe_invoke, select_outlier_columns, take_llm_warnings
 import json
 
 
@@ -49,7 +49,6 @@ def create_df_profile(csv_path: str) -> Dict:
         "df_profile": profile_text,
     }
 
-_ISO_DATE = r"^\d{4}-\d{2}-\d{2}$"
 _DATE_SHARE = 0.95
 
 
@@ -58,7 +57,8 @@ def infer_column_types(df: pd.DataFrame) -> Dict[str, str]:
     Bestimmt die Zieltypen deterministisch per pandas (Standard, schnell, ohne LLM):
     - ganzzahlige Zahlenspalten (auch mit fehlenden Werten, auch 0/1) -> "Int64"
     - sonstige Zahlen -> "float64"
-    - Textspalten, deren nicht fehlende Werte zu mindestens 95 % ISO-Datum (YYYY-MM-DD) sind -> "datetime"
+    - Textspalten im deutschen (TT.MM.JJJJ) oder ISO-Datumsformat (JJJJ-MM-TT), deren nicht fehlende
+      Werte zu mindestens 95 % als Datum lesbar sind -> "datetime"
     - alles andere -> "string"
     """
     types: Dict[str, str] = {}
@@ -71,9 +71,7 @@ def infer_column_types(df: pd.DataFrame) -> Dict[str, str]:
             types[col] = "Int64" if integral else "float64"
         else:
             text = series.astype(str).str.strip()
-            is_date = text.str.match(_ISO_DATE)
-            parsed = pd.to_datetime(text.where(is_date), format="%Y-%m-%d", errors="coerce")
-            if len(text) and parsed.notna().mean() >= _DATE_SHARE:
+            if date_format(text) is not None and parse_dates(text).notna().mean() >= _DATE_SHARE:
                 types[col] = "datetime"
             else:
                 types[col] = "string"
@@ -257,8 +255,8 @@ def check(state:DataReportState) -> dict:
         tool_name = call["name"]
         if tool_name not in tools:
             continue
-        # Pfad nie dem LLM überlassen: immer die echte Datei aus dem State
-        args = {**call["args"], "csv_path": state.raw_data}
+        # Argumente nie dem LLM überlassen: nur die echte Datei aus dem State (Schwelle bleibt fest 3)
+        args = {"csv_path": state.raw_data}
         tool = tools[tool_name]
         tool_result = tool.invoke(args)
         called.add(tool_name)
@@ -389,6 +387,8 @@ def detect_outliers(csv_path: str, z_threshold: float = 3.0) -> dict:
 
     # 2) LLM wählen lassen, welche Spalten sinnvoll sind
     candidate_cols = select_outlier_columns(llm, df)
+    # Geschützte Spalten (ID, Ziel-/Flag-, Datumsspalten) nie beurteilen, egal was das LLM wählt
+    candidate_cols = [c for c in candidate_cols if c in df.columns and not is_protected_column(c, df[c])]
     if not candidate_cols:
         return {
             "quality_result": True,
