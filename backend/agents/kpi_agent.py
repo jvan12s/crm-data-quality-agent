@@ -1,10 +1,9 @@
 """KPI-Knoten: berechnet alle Zahlen des Reports deterministisch mit pandas (kein LLM)."""
 import re
-import warnings
 
 import pandas as pd
 
-from backend.helper import is_protected_column, read_csv_auto
+from backend.helper import is_protected_column, parse_dates, read_csv_auto
 from backend.kpi_catalog import KPI_CATALOG, KpiDefinition, match_kpi
 from backend.state import DataReportState
 
@@ -39,9 +38,7 @@ def _num(series: pd.Series) -> pd.Series:
 
 
 def _dates(series: pd.Series) -> pd.Series:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        return pd.to_datetime(series, errors="coerce")
+    return parse_dates(series)  # deutsche und ISO-Daten mit festem Format
 
 
 def _result(d: KpiDefinition, wert=None, basis_n=None, grund=None) -> dict:

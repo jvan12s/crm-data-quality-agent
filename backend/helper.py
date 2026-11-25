@@ -2,6 +2,7 @@ import ast
 import csv
 import json
 import re
+import warnings
 
 import pandas as pd
 from langchain_core.messages import HumanMessage
@@ -128,6 +129,42 @@ def is_protected_column(name: str, series: pd.Series) -> bool:
     if pd.api.types.is_datetime64_any_dtype(series):
         return True
     return any(part in n for part in _DATE_PARTS)
+
+
+_DE_DATE = r"^\d{1,2}\.\d{1,2}\.\d{4}$"   # 31.10.2026
+_ISO_DATE_START = r"^\d{4}-\d{2}-\d{2}"      # 2026-10-31 (auch mit Uhrzeit)
+_DATE_FORMAT_SHARE = 0.8
+
+
+def date_format(series: pd.Series) -> str | None:
+    """
+    Erkennt das Datumsformat einer Textspalte: "%d.%m.%Y" (deutsch) bzw. "ISO8601", wenn
+    mindestens 80 % der nicht fehlenden Werte so aussehen; sonst None.
+    """
+    text = series.dropna().astype(str).str.strip()
+    if text.empty:
+        return None
+    if text.str.match(_DE_DATE).mean() >= _DATE_FORMAT_SHARE:
+        return "%d.%m.%Y"
+    if text.str.match(_ISO_DATE_START).mean() >= _DATE_FORMAT_SHARE:
+        return "ISO8601"
+    return None
+
+
+def parse_dates(series: pd.Series) -> pd.Series:
+    """
+    Wandelt eine Spalte in Datumswerte um; nicht lesbare Werte werden NaT.
+    Deutsche (31.10.2026) und ISO-Daten werden mit festem Format gelesen, damit Tag und Monat
+    nie vertauscht werden. Sonst entscheidet pandas wie bisher (Warnung lokal unterdrückt).
+    """
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return series
+    fmt = date_format(series)
+    if fmt is not None:
+        return pd.to_datetime(series.astype("string").str.strip(), format=fmt, errors="coerce")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return pd.to_datetime(series, errors="coerce")
 
 
 def select_outlier_columns(model, df) -> list[str]:

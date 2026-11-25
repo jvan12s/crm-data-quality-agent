@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage
 from backend.helper import (
     find_inconsistent_categories,
     is_protected_column,
+    parse_dates,
     read_csv_with_sep,
     safe_invoke,
     take_llm_warnings,
@@ -74,7 +75,7 @@ def coerce_types(processed_data: str, inferred: Dict[str, str]) -> list[str]:
             elif key in ("float64", "float", "numeric"):
                 new = pd.to_numeric(df[col], errors="coerce").astype("float64")
             elif key == "datetime":
-                new = pd.to_datetime(df[col], errors="coerce")
+                new = parse_dates(df[col])  # deutsche/ISO-Daten mit festem Format
             elif key == "boolean":
                 new = _to_boolean(df[col])
             elif key == "string":

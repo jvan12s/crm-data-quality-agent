@@ -71,3 +71,49 @@ def test_i1_detect_outliers_filtert_geschuetzte_selbst(fake_llm, tmp_path, monke
     out = dca.detect_outliers(str(_low_churn_csv(tmp_path)))
     assert out["outlier_columns"] == []
     assert not any(JUDGE in c for c in llm.calls)  # geschützte Spalten gar nicht erst beurteilen
+
+
+# --- I2: deutsche Datumsformate ---------------------------------------------------------------
+
+DE_DATES = ["01.02.2026", "15.03.2026", "31.10.2026", "05.10.2026", "12.09.2026", "03.04.2025"]
+
+
+def _german_dates_csv(tmp_path):
+    p = tmp_path / "de.csv"
+    pd.DataFrame({"kunden_id": range(1, 7), "umsatz_monat_eur": [10, 20, 30, 40, 50, 60],
+                  "kunde_seit": ["01.01.2020"] * 6, "letzte_aktivitaet": DE_DATES}).to_csv(p, sep=";", index=False)
+    return p
+
+
+def test_i2_parse_dates_deutsch_iso_und_rest():
+    from backend.helper import parse_dates
+
+    de = parse_dates(pd.Series(DE_DATES + [None]))
+    assert de.iloc[2] == pd.Timestamp("2026-10-31") and de.iloc[3] == pd.Timestamp("2026-10-05")
+    assert de.notna().sum() == 6
+    iso = parse_dates(pd.Series(["2026-10-31", "2026-10-05 12:00", None]))
+    assert iso.tolist()[:2] == [pd.Timestamp("2026-10-31"), pd.Timestamp("2026-10-05 12:00")]
+    rest = parse_dates(pd.Series(["Oct 31 2026", "kein Datum"]))
+    assert rest.iloc[0] == pd.Timestamp("2026-10-31") and pd.isna(rest.iloc[1])
+
+
+def test_i2_stichtag_und_aktive_quote_mit_deutschen_daten(tmp_path):
+    res = compute_kpis(str(_german_dates_csv(tmp_path)), ["Aktive-Kunden-Quote", "CLV"])
+    assert res["aktualitaet"]["letzte_aktivitaet"]["stichtag"] == "2026-10-31"
+    aktiv, clv = res["kpis"]
+    # aktiv (≤ 90 Tage vor 31.10.2026): 31.10., 05.10., 12.09. -> 3 von 6
+    assert aktiv["wert"] == 50.0 and aktiv["basis_n"] == 6
+    months = (pd.Timestamp("2026-10-31") - pd.Timestamp("2020-01-01")).days / 30.4375
+    assert clv["wert"] == round(35 * months, 2) and clv["basis_n"] == 6
+
+
+def test_i2_typerkennung_und_umwandlung_deutscher_daten(tmp_path):
+    from backend.agents.data_check_agent import infer_column_types
+
+    p = _german_dates_csv(tmp_path)
+    types = infer_column_types(read_csv_auto(str(p)))
+    assert types["letzte_aktivitaet"] == "datetime" and types["kunde_seit"] == "datetime"
+    dpa.coerce_types(str(p), {"letzte_aktivitaet": "datetime"})
+    converted = pd.to_datetime(read_csv_auto(str(p))["letzte_aktivitaet"], format="ISO8601")
+    assert converted.iloc[2] == pd.Timestamp("2026-10-31")
+    assert converted.iloc[3] == pd.Timestamp("2026-10-05")  # nicht 10. Mai (Tag/Monat vertauscht)
