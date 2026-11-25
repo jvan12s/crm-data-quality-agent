@@ -16,6 +16,7 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - Task 7b – Feinschliff nach dem Live-Test
 - Task 8 – Dokumentation
 - Abschlussprüfung – Korrekturen
+- Abschluss – Doku-Aktualisierung
 
 ## Task 1 – Projektgerüst, Konfiguration, Test-Infrastruktur, CI
 
@@ -367,7 +368,7 @@ Anlass: echte Fehlalarme im Live-Test mit `ministral-3:3b` (139 s): "26.900 €"
 - **Vorher:** Das README bestand aus einer einzigen Zeile, es gab weder Beispielreport noch Demo-Aufnahme.
 - **Problem:** Ohne Dokumentation ist das Projekt für Außenstehende (z. B. im Portfolio) weder verständlich noch nachvollziehbar, und die Grenzen des kleinen Modells blieben unausgesprochen.
 - **Nachher:** Ein frischer Klon lässt sich nach dem README starten; Laufzeiten stehen mit Hardware-Angabe da, die Grenzen sind offen benannt, auch mit einem echten Fehler aus dem Beispielreport (falsch zugeordnete Kennzahl).
-- **Warum:** Ehrliche Angaben aus echten Läufen sind glaubwürdiger als Werbeversprechen; der Beispielreport bleibt bewusst unredigiert. Die GIF-Datei ist eine vorläufige Aufnahme und wird später unter demselben Pfad ersetzt.
+- **Warum:** Ehrliche Angaben aus echten Läufen sind glaubwürdiger als Werbeversprechen; der Beispielreport bleibt bewusst unredigiert. Die GIF-Datei wurde im Abschluss durch die finale Aufnahme ersetzt (siehe „Abschluss – Doku-Aktualisierung“).
 
 ## Abschlussprüfung – Korrekturen
 
@@ -413,3 +414,12 @@ Anlass: Die abschließende Prüfung des gesamten Branches fand Wege, auf denen d
 - **M2:** `_find` bevorzugt bei mehreren passenden Spalten numerische (z. B. `gekuendigt` vor `churn_grund`), für ARPU und CLV Spalten mit „monat“ im Namen (`umsatz_monat_eur` vor `umsatz_jahr_eur`). Für Datumsspalten (Aktivität, Kundenbeginn) gilt die Bevorzugung numerischer Spalten bewusst nicht.
 - **M3:** `.streamlit/config.toml` schaltet die Nutzungsstatistik von Streamlit ab (`gatherUsageStats = false`).
 - **M4:** README: Bereinigung vollständig beschrieben (Spalten mit mehr als 70 % fehlenden Werten werden entfernt, außer geschützte; Textspalten mit dem häufigsten Wert aufgefüllt), Grenzen der Zahlenprüfung aktualisiert, Median-Vergleich und abgeschaltete Telemetrie erwähnt.
+
+## Abschluss – Doku-Aktualisierung
+
+### Beispielreport, GIF, Laufzeiten und Grenzen auf den Endstand gebracht
+- **Was:** `docs/beispielreport.md` und `docs/assets/demo.gif` stammen jetzt aus Läufen nach den Korrekturen der Abschlussprüfung (Beispielreport: 228 s, Modell kalt; GIF: 126 s, Modell warm). README-Laufzeiten und der Abschnitt „Grenzen“ wurden angepasst.
+- **Vorher:** Beispielreport, GIF und Laufzeitangaben (131–139 s warm, 207–216 s kalt) stammten aus einem Stand vor den letzten Korrekturen; das GIF war eine vorläufige Aufnahme.
+- **Problem:** Die Doku zeigte Ausgaben, die der fertige Code so nicht mehr erzeugt (z. B. Gruppenvergleiche über den Mittelwert), und beschrieb die Grenzen der Zahlenprüfung nur teilweise.
+- **Nachher:** Laufzeiten warm 126–139 s, kalt 207–228 s. Der Beispielreport zeigt ein echtes ⚠ („80 %“), eine unbelegte Schlussfolgerung (Churn bei Basis-Kunden) und eine abgeschnittene Zusammenfassung. Die Grenzen nennen Zufallstreffer bei runden Zahlen, „100 %“/„0 %“, Leerzeichen als Tausendertrenner und die Längenbegrenzung.
+- **Warum:** Eine Portfolio-Doku soll zeigen, was der Code wirklich tut, einschließlich seiner Schwächen.
