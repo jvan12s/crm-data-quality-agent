@@ -6,7 +6,7 @@ Ein lokaler KI-Agent, der eine CRM-Kundendatei (CSV) auf Datenqualität prüft, 
 
 ![Demo der Streamlit-Oberfläche](docs/assets/demo.gif)
 
-> **Warum lokal?** CRM-Daten sind meist personenbezogen. Ein lokales Modell über Ollama braucht keine Cloud-API, keinen Auftragsverarbeitungsvertrag und keine Anonymisierung vorab. Der Preis ist ein kleineres Modell und eine längere Laufzeit (siehe [Grenzen](#grenzen)).
+> **Warum lokal?** CRM-Daten sind meist personenbezogen. Ein lokales Modell über Ollama braucht keine Cloud-API, keinen Auftragsverarbeitungsvertrag und keine Anonymisierung vorab. Der Preis ist ein kleineres Modell und eine längere Laufzeit (siehe [Grenzen](#grenzen)). Auch die Nutzungsstatistik von Streamlit ist abgeschaltet (`.streamlit/config.toml`).
 
 ## Architektur
 
@@ -27,14 +27,14 @@ Werkzeuge, die das Sprachmodell an den Knoten auswählen darf:
 ## Was der Agent macht
 
 - **Datenqualität prüfen (`Check`):** Das Modell wählt per Tool-Calling Prüfwerkzeuge aus. Gesucht werden fehlende Werte, uneinheitliche Schreibweisen, exakte Duplikate und Ausreißer (z-Score-Schwelle 3). Ob ein Ausreißer fachlich unplausibel ist, beurteilt das Modell anhand echter Werte. Ein Router entscheidet danach: niedrige Qualität führt in die Bereinigung, hohe direkt zu den Kennzahlen.
-- **Daten bereinigen (`preprocess`):** Duplikate entfernen, Schreibweisen vereinheitlichen, unplausible Ausreißer als fehlend markieren, fehlende Werte mit dem Median ersetzen. Jede Änderung steht im Report. Geschützte Spalten (z. B. Kündigungs-Flag, letzte Aktivität) werden nie aufgefüllt.
-- **Kennzahlen berechnen (`kpi`):** Rechnet die angefragten KPIs aus einem festen Katalog mit pandas, inklusive Formel und Datenbasis.
-- **Ergebnisse formulieren (`analysis`):** Das Modell schreibt aus den fertigen Zahlen eine kurze Zusammenfassung zur Fragestellung.
+- **Daten bereinigen (`preprocess`):** Duplikate entfernen, Schreibweisen vereinheitlichen, unplausible Ausreißer als fehlend markieren, Spalten mit mehr als 70 % fehlenden Werten entfernen, fehlende Zahlen mit dem Median und fehlende Texte mit dem häufigsten Wert ersetzen. Jede Änderung steht im Report. Geschützte Spalten (IDs, Kündigungs-Flag, Datumsspalten wie die letzte Aktivität) werden nie entfernt, nie aufgefüllt und nie als Ausreißer behandelt.
+- **Kennzahlen berechnen (`kpi`):** Rechnet die angefragten KPIs aus einem festen Katalog mit pandas, inklusive Formel und Datenbasis, dazu Mittelwert und Median je Gruppe (z. B. je Kundensegment). Datumsangaben im deutschen (31.10.2026) und im ISO-Format (2026-10-31) werden mit festem Format gelesen, Tag und Monat also nie vertauscht.
+- **Ergebnisse formulieren (`analysis`):** Das Modell schreibt aus den fertigen Zahlen eine kurze Zusammenfassung zur Fragestellung. Gruppen soll es über den Median vergleichen, weil einzelne Extremwerte (z. B. ein Kunde mit 2,5 Mio. € Einlagen) den Mittelwert verzerren.
 - **Report zusammenstellen (`report`):** Markdown-Report mit Zusammenfassung, Kennzahlen, Befunden, Bereinigungsprotokoll und Hinweisen zur KI-Verarbeitung. Ein fertiges Beispiel liegt in [docs/beispielreport.md](docs/beispielreport.md).
 
 ## Erst rechnen, dann formulieren
 
-Kleine Sprachmodelle rechnen unzuverlässig. Deshalb berechnet pandas alle Kennzahlen deterministisch; das Modell bekommt nur die fertigen Werte und soll sie in Worte fassen. Danach prüft eine **Zahlenprüfung**, ob jede Zahl im KI-Text durch berechnete Werte oder Daten belegt ist. Nicht belegte Zahlen werden im Report mit ⚠ markiert. Die Toleranz richtet sich nach der Genauigkeit, die der Text selbst zeigt (z. B. gilt „26.900 €“ gegen 26.896,89 als belegt, „28.000 €“ nicht).
+Kleine Sprachmodelle rechnen unzuverlässig. Deshalb berechnet pandas alle Kennzahlen deterministisch; das Modell bekommt nur die fertigen Werte und soll sie in Worte fassen. Danach prüft eine **Zahlenprüfung**, ob jede Zahl im KI-Text durch berechnete Werte oder Daten belegt ist. Nicht belegte Zahlen werden im Report mit ⚠ markiert. Die Toleranz richtet sich nach der Genauigkeit, die der Text selbst zeigt (z. B. gilt „26.900 €“ gegen 26.896,89 als belegt, „28.000 €“ nicht), bei runden Zahlen aber höchstens 10 % des genannten Werts („30.000 €“ belegt 26.896,89 nicht). Prozentangaben werden nur gegen KPI-Werte, Anteile (z. B. 0,31 → 31 %) und Prozentzahlen aus Befunden oder Bereinigung geprüft, nicht gegen Zählungen, Alter oder Mittelwerte; auch kleine Werte wie „5 %“ werden geprüft.
 
 Liefert das Modell bei Prüfung oder Bereinigung eine fehlerhafte Antwort, führen regelbasierte Verfahren alle nötigen Prüfungen und Korrekturen aus. Scheitert der Aufruf für die Zusammenfassung, steht im Report ein deutscher Hinweis („KI-Zusammenfassung nicht verfügbar …“) und alle berechneten Kennzahlen bleiben erhalten. Verbindungsfehler und ein fehlendes Modell werden nicht verschluckt, sondern in der Oberfläche als klare Meldung gezeigt.
 
@@ -94,7 +94,8 @@ Tipp: Vor einer Live-Demo einmal durchlaufen lassen, damit das Modell warm ist.
 
 - **Kleines Modell:** `ministral-3:3b` erzeugt manchmal fehlerhaftes Tool-Call-JSON. Das wird abgefangen, bei Prüfung und Bereinigung laufen regelbasierte Verfahren, und der Report weist darauf hin.
 - **Zahlenprüfung prüft nur Zahlen, nicht Schlussfolgerungen:** Im [Beispielreport](docs/beispielreport.md) nennt die Zusammenfassung 12,24 % eine „niedrige Churn Rate“ der Basis-Kunden. 12,24 % ist aber die Aktive-Kunden-Quote. Die Zahl existiert, die Aussage ist falsch, und die Prüfung schlägt nicht an.
-- **Fehlalarme möglich:** Schneidet das Modell Zahlen ab oder kürzt sie ungewöhnlich ab (z. B. 23.417 statt 23.418), kann die Zahlenprüfung fälschlich anschlagen.
+- **Fehlalarme möglich:** Abgeschnittene Zahlen gelten erst ab 1000 als belegt (23.417 für 23.417,51); kleinere abgeschnittene Werte (47 für 47,6) schlagen an. Sehr runde Zahlen, die mehr als 10 % neben dem berechneten Wert liegen, schlagen ebenfalls an. Zwei Zahlen, die nur ein Leerzeichen trennt (z. B. „5 100 Kunden“), liest die Prüfung als eine Zahl mit Tausendertrenner (5.100) und markiert sie womöglich fälschlich.
+- **Zufallstreffer möglich:** Eine erfundene Zahl gilt als belegt, wenn sie zufällig zu irgendeinem berechneten Wert passt; bei Prozentangaben ist die Auswahl seit der Abschlussprüfung deutlich kleiner (siehe Änderungsprotokoll).
 - **Fester KPI-Katalog:** 6 KPIs (u. a. Churn Rate, ARPU, CLV, Aktive-Kunden-Quote).
 - **Nur CSV** als Eingabeformat.
 - **Laufzeit auf der CPU:** 131–139 s mit geladenem Modell, 207–216 s ohne (siehe oben).
