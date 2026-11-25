@@ -11,9 +11,12 @@ def detect_delimiter(path: str, encoding: str = "utf-8") -> str:
     with open(path, "r", newline="", encoding=encoding) as f:
         sample = f.read(4096)  # kleines Sample
         f.seek(0)
-        sniffer = csv.Sniffer()
-        dialect = sniffer.sniff(sample, delimiters=",;")
-        return dialect.delimiter
+        try:
+            return csv.Sniffer().sniff(sample, delimiters=",;").delimiter
+        except csv.Error:
+            # z. B. Datei mit nur einer Spalte: Kopfzeile entscheidet
+            header = sample.splitlines()[0] if sample else ""
+            return ";" if ";" in header else ","
 
 
 def read_csv_with_sep(path: str) -> tuple[pd.DataFrame, str]:

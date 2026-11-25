@@ -138,3 +138,60 @@ def test_kpi_knoten_mutiert_state_nicht(tmp_path):
     assert set(out) == {"kpi_results"}
     assert out["kpi_results"]["kpis"][0]["name"] == "ARPU"
     assert state.model_dump() == before
+
+
+def _csv(tmp_path, data, name="x.csv"):
+    p = tmp_path / name
+    pd.DataFrame(data).to_csv(p, sep=";", index=False)
+    return str(p)
+
+
+def test_einspaltige_csv(tmp_path):
+    p = _csv(tmp_path, {"a": [1.5]})
+    assert read_csv_auto(p)["a"].tolist() == [1.5]
+    res = compute_kpis(p, [])
+    assert res["basis"] == {"zeilen": 1, "spalten": 1}
+    assert all(k["berechenbar"] is False and k["wert"] is None for k in res["kpis"])
+
+
+def test_clv_numerische_laufzeit(tmp_path):
+    p = _csv(tmp_path, {"umsatz": [1, 2], "tenure": [12, 24]})
+    k = _by_name(compute_kpis(p, ["CLV"]))["CLV"]
+    assert k["berechenbar"] is True
+    assert k["wert"] == 30.0
+    assert "Monate" in k["formel"] and "numerisch" in k["formel"]
+
+
+def test_clv_unlesbare_startspalte(tmp_path):
+    p = _csv(tmp_path, {"umsatz": [1, 2], "vertragsbeginn": ["bald", "nie"]})
+    k = _by_name(compute_kpis(p, ["CLV"]))["CLV"]
+    assert k["berechenbar"] is False and k["wert"] is None and k["grund"]
+
+
+def test_clv_beginn_nach_stichtag_wird_uebersprungen(tmp_path):
+    p = _csv(tmp_path, {"umsatz_monat": [10, 10],
+                        "kunde_seit": ["2024-01-01", "2025-06-01"],
+                        "letzte_aktivitaet": ["2025-01-01", "2025-01-01"]})
+    k = _by_name(compute_kpis(p, ["CLV"]))["CLV"]
+    assert k["basis_n"] == 1
+    assert k["wert"] == round(10 * (pd.Timestamp("2025-01-01") - pd.Timestamp("2024-01-01")).days / 30.4375, 2)
+
+
+def test_clv_stichtag_fallback_startspalte(tmp_path):
+    p = _csv(tmp_path, {"umsatz_monat": [10, 10], "kunde_seit": ["2024-01-01", "2025-01-01"]})
+    k = _by_name(compute_kpis(p, ["CLV"]))["CLV"]
+    # Stichtag = 2025-01-01: nur erste Zeile hat > 0 Monate, zweite 0
+    days = (pd.Timestamp("2025-01-01") - pd.Timestamp("2024-01-01")).days
+    assert k["wert"] == round(10 * days / 30.4375 / 2, 2)
+    assert k["basis_n"] == 2
+
+
+def test_match_kpi_grenzen():
+    assert match_kpi("age").name == "Durchschnittsalter"
+    assert match_kpi("average age").name == "Durchschnittsalter"
+    assert match_kpi("user") is None
+    assert match_kpi("kunde") is None
+    assert match_kpi("revenue per user").name == "ARPU"
+    assert match_kpi("wie hoch ist die churn rate?").name == "Churn Rate"
+    assert match_kpi("Customer Churn Rate").name == "Churn Rate"
+    assert match_kpi("quote") is None

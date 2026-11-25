@@ -214,3 +214,24 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Der Report hätte bei sauberen und bereinigten Daten unterschiedliche Grundlagen gehabt.
 - **Nachher:** Beide Pfade laufen über `kpi`, das auf der bereinigten Datei (sonst der Rohdatei) rechnet und den State nicht verändert.
 - **Warum:** Ein gemeinsamer Zahlenstand für beide Pfade; der Report-Knoten (Task 6) bekommt `kpi_results` aus dem State.
+
+### Fix-Runde 1: einspaltige CSV
+- **Was:** `detect_delimiter` fängt `csv.Error` ab und nimmt `;`, wenn die Kopfzeile eines enthält, sonst `,`.
+- **Vorher:** Eine CSV mit nur einer Spalte brach mit "Could not determine delimiter" ab.
+- **Problem:** Der Sniffer braucht mindestens ein Trennzeichen im Text, um zu raten.
+- **Nachher:** Auch einspaltige Dateien lassen sich lesen und liefern lauter "nicht berechenbar".
+- **Warum:** Ein Randfall darf den Lauf nicht beenden.
+
+### Fix-Runde 1: CLV mit numerischer Laufzeit
+- **Was:** Ist die Beginn-Spalte numerisch (z. B. `tenure`), gelten die Werte direkt als Monate; Datumsspalten werden wie bisher in Monate umgerechnet; sonst "nicht berechenbar" mit Grund.
+- **Vorher:** Ganze Zahlen wurden als Datum von 1970 gelesen und ergaben einen CLV von 0.
+- **Problem:** Eine falsche, aber berechenbar wirkende Zahl.
+- **Nachher:** Die Annahme steht in der `formel` ("numerische Laufzeit-Spalte wird direkt als Monate interpretiert").
+- **Warum:** Laufzeit-Spalten sind in CRM-Daten meist Monatszahlen.
+
+### Fix-Runde 1: strengeres KPI-Matching
+- **Was:** `match_kpi` nimmt erst Gleichheit, danach nur noch ganze Wörter und erst ab 4 Zeichen; "age" und "alter" sind Aliase des Durchschnittsalters.
+- **Vorher:** Jeder Teilstring zählte, z. B. "age" traf ARPU ("aver**age**").
+- **Problem:** Falsche KPI-Zuordnung ohne Hinweis.
+- **Nachher:** Einzelne Wörter wie "user" oder "kunde" treffen keine KPI; "wie hoch ist die churn rate?" trifft die Churn Rate.
+- **Warum:** Lieber keine Zuordnung als eine falsche.

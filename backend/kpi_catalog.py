@@ -33,7 +33,8 @@ KPI_CATALOG: list[KpiDefinition] = [
         aliases=["clv", "customer lifetime value", "kundenwert"],
         einheit="EUR",
         formel=("Mittelwert aus Monatsumsatz × Monate seit Kundenbeginn bis Stichtag "
-                "(bisheriger Kundenwert, keine Prognose); Monate = Tage / 30.4375"),
+                "(bisheriger Kundenwert, keine Prognose); Monate = Tage / 30.4375; "
+                "numerische Laufzeit-Spalte wird direkt als Monate interpretiert"),
     ),
     KpiDefinition(
         name="Aktive-Kunden-Quote",
@@ -51,23 +52,38 @@ KPI_CATALOG: list[KpiDefinition] = [
     ),
     KpiDefinition(
         name="Durchschnittsalter",
-        aliases=["durchschnittsalter", "average age"],
+        aliases=["durchschnittsalter", "average age", "age", "alter"],
         einheit="Jahre",
         formel="Mittelwert der Altersspalte",
     ),
 ]
 
 
+def _contains_words(text: str, phrase: str) -> bool:
+    """True, wenn phrase als ganze Wortfolge in text vorkommt."""
+    return f" {phrase} " in f" {text} "
+
+
 def match_kpi(requested: str) -> KpiDefinition | None:
-    """Ordnet eine Anfrage einer Katalog-KPI zu (casefold/strip; Gleichheit oder Teilstring eines Alias)."""
-    q = str(requested).strip().casefold()
+    """Ordnet eine Anfrage einer Katalog-KPI zu.
+
+    1. Gleichheit mit Name oder Alias (casefold/strip).
+    2. Sonst (nur bei mindestens 4 Zeichen) ein Alias als ganze Wortfolge in der Anfrage
+       oder eine mehrwortige Anfrage als ganze Wortfolge in einem Alias.
+       Einzelne Wörter wie "user" oder "kunde" treffen so keine KPI.
+    """
+    q = " ".join(str(requested).strip().casefold().split())
     if not q:
         return None
     for kpi in KPI_CATALOG:
-        names = [kpi.name.casefold()] + [a.casefold() for a in kpi.aliases]
-        if q in names:
+        if q in [kpi.name.casefold()] + [a.casefold() for a in kpi.aliases]:
             return kpi
+    if len(q) < 4:
+        return None
     for kpi in KPI_CATALOG:
-        if any(q in a.casefold() for a in kpi.aliases):
-            return kpi
+        for a in (x.casefold() for x in kpi.aliases):
+            if len(a) >= 4 and _contains_words(q, a):
+                return kpi
+            if " " in q and _contains_words(a, q):
+                return kpi
     return None

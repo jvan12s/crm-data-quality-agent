@@ -99,10 +99,17 @@ def _clv(d: KpiDefinition, df: pd.DataFrame) -> dict:
     rev, start = _find(df, PAT_REVENUE), _find(df, PAT_START)
     if rev is None or start is None:
         return _missing(d, PAT_REVENUE, PAT_START)
-    stichtag = _stichtag(df)
-    if stichtag is None:
+    numeric_start = pd.api.types.is_numeric_dtype(df[start]) and not pd.api.types.is_bool_dtype(df[start])
+    stichtag = None if numeric_start else _stichtag(df)
+    if stichtag is None and not numeric_start:
         return _no_values(d)
-    months = (stichtag - _dates(df[start])).dt.days / DAYS_PER_MONTH
+    if pd.api.types.is_numeric_dtype(df[start]) and not pd.api.types.is_bool_dtype(df[start]):
+        months = _num(df[start])  # Laufzeit direkt in Monaten
+    else:
+        parsed = _dates(df[start])
+        if parsed.notna().sum() == 0:
+            return _result(d, grund="Spalte für Kundenbeginn ist weder Datum noch Zahl (Monate)")
+        months = (stichtag - parsed).dt.days / DAYS_PER_MONTH
     clv = (_num(df[rev]) * months)[months >= 0].dropna()
     if clv.empty:
         return _no_values(d)
