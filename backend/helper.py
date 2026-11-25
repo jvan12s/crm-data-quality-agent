@@ -16,18 +16,76 @@ def detect_delimiter(path: str, encoding: str = "utf-8") -> str:
         return dialect.delimiter
 
 
+def read_csv_with_sep(path: str) -> tuple[pd.DataFrame, str]:
+    """
+    Wie read_csv_auto, gibt aber zusätzlich den erkannten Delimiter zurück,
+    damit beim Schreiben derselbe Separator benutzt werden kann (auch bei cp1252-Dateien).
+    """
+    try:
+        sep = detect_delimiter(path, "utf-8-sig")
+        return pd.read_csv(path, sep=sep, encoding="utf-8-sig"), sep
+    except UnicodeDecodeError:
+        sep = detect_delimiter(path, "cp1252")
+        return pd.read_csv(path, sep=sep, encoding="cp1252"), sep
+
+
 def read_csv_auto(path: str) -> pd.DataFrame:
     """
     Liest eine CSV mit automatisch erkanntem Delimiter.
     Encoding: utf-8-sig (entfernt ein BOM), bei UnicodeDecodeError cp1252.
     """
-    try:
-        sep = detect_delimiter(path, "utf-8-sig")
-        return pd.read_csv(path, sep=sep, encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        sep = detect_delimiter(path, "cp1252")
-        return pd.read_csv(path, sep=sep, encoding="cp1252")
+    return read_csv_with_sep(path)[0]
 
+
+def find_inconsistent_categories(df: pd.DataFrame) -> dict[str, list[list[str]]]:
+    """
+    Findet uneinheitliche Schreibweisen in Textspalten (max. 50 verschiedene Werte).
+    Gruppiert nach strip().casefold(); Ergebnis: Spalte -> Liste von Gruppen,
+    jede Gruppe ist die sortierte Liste ihrer (mindestens zwei) Roh-Schreibweisen.
+    """
+    found: dict[str, list[list[str]]] = {}
+    for col in df.columns:
+        series = df[col].dropna()
+        if series.dtype != object and str(series.dtype) != "string":
+            continue
+        if series.nunique() > 50:
+            continue
+        groups: dict[str, set[str]] = {}
+        for value in series.unique():
+            groups.setdefault(str(value).strip().casefold(), set()).add(str(value))
+        multi = [sorted(raw) for raw in groups.values() if len(raw) > 1]
+        if multi:
+            found[col] = multi
+    return found
+
+
+def zscore_outlier_mask(series: pd.Series, z_threshold: float = 3.0) -> pd.Series:
+    """True für Werte mit |z| > z_threshold (z über die nicht fehlenden Werte, ddof=0)."""
+    values = pd.to_numeric(series, errors="coerce")
+    std = values.std(ddof=0)
+    if not std or pd.isna(std):
+        return pd.Series(False, index=series.index)
+    return ((values - values.mean()) / std).abs() > z_threshold
+
+
+_ID_NAMES = {"id", "kunden_id", "customer_id"}
+_TARGET_PARTS = ("gekuendigt", "gekündigt", "churn", "kuendigung", "kündigung", "target")
+_DATE_PARTS = ("datum", "date", "seit", "aktivitaet", "aktivität", "transaction")
+
+
+def is_protected_column(name: str, series: pd.Series) -> bool:
+    """
+    Geschützte Spalten (ID, Ziel-/Flag-, Datumsspalten) werden bei der Bereinigung
+    weder gelöscht noch imputiert, weil Kennzahlen und Zuordnung davon abhängen.
+    """
+    n = str(name).strip().lower()
+    if n in _ID_NAMES or n.endswith("_id"):
+        return True
+    if any(part in n for part in _TARGET_PARTS):
+        return True
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return True
+    return any(part in n for part in _DATE_PARTS)
 
 
 def select_outlier_columns(model, df) -> list[str]:

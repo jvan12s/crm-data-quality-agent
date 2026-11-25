@@ -7,7 +7,7 @@ from backend.templates.check_template import check_prompt
 #from templates.base_template import base_prompt
 from langchain_core.messages import HumanMessage
 from langchain_core.messages import ToolMessage
-from backend.helper import detect_delimiter, llm_judge_outliers, read_csv_auto, select_outlier_columns
+from backend.helper import detect_delimiter, find_inconsistent_categories, llm_judge_outliers, read_csv_auto, select_outlier_columns
 import json
 
 
@@ -70,6 +70,7 @@ Erlaubte Zieltypen:
 - "float64"
 - "string"
 - "boolean"
+- "datetime"
 
 Gib NUR ein JSON-Objekt zurück, z.B.: 
 {{
@@ -306,21 +307,10 @@ def checking_inconsistent_categories(csv_path: str) -> Dict:
     """
     df = read_csv_auto(csv_path)
     issues = []
-    for col in df.columns:
-        series = df[col].dropna()
-        if series.dtype != object and str(series.dtype) != "string":
-            continue
-        if series.nunique() > 50:
-            continue
-        groups: dict[str, set[str]] = {}
-        for value in series.unique():
-            groups.setdefault(str(value).strip().casefold(), set()).add(str(value))
-        variants = []
-        for raw in groups.values():
-            if len(raw) > 1:
-                variants.extend(sorted(raw))
-        if variants:
-            issues.append(f"Uneinheitliche Schreibweisen in '{col}': {', '.join(variants)}")
+    for col, groups in find_inconsistent_categories(df).items():
+        variants = [v for group in groups for v in group]
+        quoted = ", ".join(f"'{v}'" for v in variants)
+        issues.append(f"Uneinheitliche Schreibweisen in '{col}': {quoted}")
     if issues:
         return {"quality_result": False, "quality": "low", "issues": issues}
     return {"quality_result": True, "quality": "high"}
