@@ -5,6 +5,7 @@ import pandas as pd
 from backend.agents import data_preprocess_agent as dpa
 from backend.agents.kpi_agent import compute_kpis
 from backend.helper import read_csv_auto, select_outlier_columns
+from backend.report_builder import find_unverified_numbers
 from backend.state import DataReportState
 
 SELECT = "Spaltennamen eines DataFrames"
@@ -117,3 +118,69 @@ def test_i2_typerkennung_und_umwandlung_deutscher_daten(tmp_path):
     converted = pd.to_datetime(read_csv_auto(str(p))["letzte_aktivitaet"], format="ISO8601")
     assert converted.iloc[2] == pd.Timestamp("2026-10-31")
     assert converted.iloc[3] == pd.Timestamp("2026-10-05")  # nicht 10. Mai (Tag/Monat vertauscht)
+
+
+# --- I3: Zahlenprüfung bei Prozenten, Abschneiden, Endnullen ---------------------------------
+
+def _kpi_results(**extra):
+    base = {"basis": {"zeilen": 500, "spalten": 10}, "numerisch": {}, "kategorien": {},
+            "je_kategorie": {}, "aktualitaet": {}, "kpis": []}
+    base.update(extra)
+    return base
+
+
+DEMO = "data/demo_kunden.csv"
+
+
+def _demo_run(fake_llm):
+    """Kompletter Graph-Lauf auf den Demodaten (Fake-LLM beanstandet nur `alter`)."""
+    from backend.main import app
+
+    fake_llm([(JUDGE, '["alter"]')])
+    return app.invoke(DataReportState(raw_data=DEMO, kpi=["Churn Rate", "ARPU", "CLV", "Aktive-Kunden-Quote"]))
+
+
+def _check(text, result):
+    return find_unverified_numbers(text, result["kpi_results"], result["performed_action"], result["issues"])
+
+
+def test_i3_prozente_gegen_demo_ergebnisse(fake_llm, tmp_output):
+    result = _demo_run(fake_llm)
+    werte = {k["name"]: k["wert"] for k in result["kpi_results"]["kpis"]}
+    assert werte["Churn Rate"] == 21.05 and werte["Aktive-Kunden-Quote"] == 12.24
+    assert _check("Churn 37 %.", result) == ["37 %"]
+    assert _check("Nur 5 % kündigen.", result) == ["5 %"]          # (a) kleine Zahl mit % wird geprüft
+    assert _check("Rund 90 % sind zufrieden.", result) == ["90 %"]  # (b) Maximalalter 90 belegt keine 90 %
+    assert _check("Churn 21 % und aktiv 12 %.", result) == []
+    assert _check("Grenze 70 %.", result) == ["70 %"]  # 70 steht nirgends mit %
+
+
+def test_i3_prozent_nur_gegen_kpis_anteile_und_prozentangaben():
+    kr = _kpi_results(numerisch={"alter": {"n": 37, "max": 90.0, "mittelwert": 45.0}},
+                      aktualitaet={"a": {"anteil_aktiv_90_tage": 0.9}})
+    assert find_unverified_numbers("37 Kunden, 37 %, 45 % und 90 %", kr, []) == ["37 %", "45 %"]
+    assert find_unverified_numbers("Schwelle 60 %", kr, [], issues=["mehr als 60% fehlende Werte"]) == []
+    assert find_unverified_numbers("Schwelle 60 %", kr, [], issues=["60 Zeilen"]) == ["60 %"]
+    assert find_unverified_numbers("Es gibt 3 Segmente.", kr, []) == []  # ohne % weiter ignoriert
+
+
+def test_i3_abschneiden_ab_1000_und_endnullen_hoechstens_10_prozent():
+    def mittel(wert):
+        return _kpi_results(numerisch={"einlagen_eur": {"mittelwert": wert}})
+
+    assert find_unverified_numbers("Premium 23.417 €", mittel(23417.51), []) == []
+    assert find_unverified_numbers("Wert 30.000 €", mittel(26896.89), []) == ["30.000"]
+    assert find_unverified_numbers("Wert 26.900 €", mittel(26896.89), []) == []
+    assert find_unverified_numbers("Wert 47", mittel(47.6), []) == ["47"]  # unter 1000: kein Abschneiden
+
+
+def test_i3_beispielreport_ohne_neue_markierungen(fake_llm, tmp_output):
+    from pathlib import Path
+
+    result = _demo_run(fake_llm)
+    werte = [k["wert"] for k in result["kpi_results"]["kpis"]]
+    assert werte == [21.05, 86.78, 6644.19, 12.24]  # gleiche Zahlen wie im echten Lauf des Beispielreports
+    doc = Path("docs/beispielreport.md").read_text(encoding="utf-8")
+    summary = doc.split("## Zusammenfassung (KI-generiert)")[1].split("## Berechnete Kennzahlen")[0]
+    assert "⚠" not in summary
+    assert _check(summary, result) == []

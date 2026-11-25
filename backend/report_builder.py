@@ -99,8 +99,20 @@ def _collect(obj, out: list[float]) -> None:
             _collect(item, out)
 
 
-def _sources(kpi_results, performed_action, issues) -> tuple[list[float], list[float]]:
-    """Belegte Zahlen: (KPI-Werte, alle übrigen Zahlen aus kpi_results, Bereinigung und Befunden)."""
+def _percent_numbers(texts) -> list[float]:
+    """Zahlen, die in den Texten selbst mit `%` stehen (z. B. „mehr als 70% fehlende Werte“)."""
+    out: list[float] = []
+    for text in texts:
+        for n in _scan(text if isinstance(text, str) else ""):
+            if "%" in n["raw"]:
+                out.append(n["value"])
+                out.extend(n["alternatives"])
+    return out
+
+
+def _sources(kpi_results, performed_action, issues) -> tuple[list[float], list[float], list[float]]:
+    """Belegte Zahlen: (KPI-Werte, alle übrigen Zahlen aus kpi_results, Bereinigung und Befunden,
+    Prozentangaben aus Bereinigung und Befunden)."""
     kpi_results = kpi_results or {}
     kpi_values: list[float] = []
     rest_of_kpis = []
@@ -115,7 +127,7 @@ def _sources(kpi_results, performed_action, issues) -> tuple[list[float], list[f
     _collect(rest_of_kpis, other)
     _collect(list(performed_action or []), other)
     _collect(list(issues or []), other)
-    return kpi_values, other
+    return kpi_values, other, _percent_numbers(list(performed_action or []) + list(issues or []))
 
 
 def _variants(value: float, percent_in_text: bool) -> list[float]:
@@ -129,6 +141,9 @@ def _variants(value: float, percent_in_text: bool) -> list[float]:
 
 
 def _ignored(n: dict) -> bool:
+    """Kleine ganze Zahlen (0–10) und Jahreszahlen bleiben ungeprüft – außer mit `%` (z. B. „5 %“)."""
+    if "%" in n["raw"]:
+        return False
     value = n["value"]
     if value != int(value) or n["num"] != str(int(value)):
         return False
@@ -136,42 +151,54 @@ def _ignored(n: dict) -> bool:
 
 
 def _tolerance(base: float, decimals: int, factor: int) -> float:
-    """Halbe gezeigte Genauigkeit: Nachkommastellen (mit Mengenfaktor) bzw. Endnullen großer ganzer Zahlen."""
+    """Halbe gezeigte Genauigkeit: Nachkommastellen (mit Mengenfaktor) bzw. Endnullen großer ganzer Zahlen.
+    Die Endnullen-Toleranz beträgt höchstens 10 % des Textwerts (30.000 belegt nicht 26.896,89)."""
     tol = 0.5 * 10 ** -decimals * factor
     if factor == 1 and base == int(base) and abs(base) >= 1000:
         digits = str(int(abs(base)))
         zeros = len(digits) - len(digits.rstrip("0"))
         if zeros >= 1:
-            tol = max(tol, 0.5 * 10 ** zeros)
+            tol = max(tol, min(0.5 * 10 ** zeros, 0.1 * abs(base)))
     return tol
 
 
-def _rounds_to(value: float, tol: float, allowed: float) -> bool:
-    """Der Text zeigt `allowed`, gerundet auf die gezeigte Genauigkeit (Toleranz `tol`)."""
-    return abs(abs(value) - abs(allowed)) <= tol + 1e-9
+def _rounds_to(value: float, tol: float, allowed: float, truncatable: bool = False) -> bool:
+    """Der Text zeigt `allowed`, gerundet auf die gezeigte Genauigkeit (Toleranz `tol`).
+    `truncatable`: ganze Zahl ab 1000 ohne Nachkommastellen, auch abgeschnitten (23.417 für 23.417,51)."""
+    diff = abs(abs(value) - abs(allowed))
+    return diff <= tol + 1e-9 or (truncatable and diff < 1)
 
 
-def _verified(value: float, tol: float, percent_in_text: bool, kpi_values, other) -> bool:
+def _verified(value: float, tol: float, percent_in_text: bool, kpi_values, other, percent_given,
+              truncatable: bool = False) -> bool:
     for k in kpi_values:
         for a in _variants(k, percent_in_text):
-            if abs(abs(value) - abs(a)) <= 0.01 * abs(a) or _rounds_to(value, tol, a):
+            if abs(abs(value) - abs(a)) <= 0.01 * abs(a) or _rounds_to(value, tol, a, truncatable):
                 return True
-    for o in other:
-        for a in _variants(o, percent_in_text):
-            if _rounds_to(value, tol, a):
-                return True
-    return False
+    if percent_in_text:
+        # Prozentangaben nur gegen Anteile × 100 und Zahlen, die in Befunden/Bereinigung mit % stehen –
+        # nicht gegen Zählungen, Alter oder Mittelwerte
+        allowed = [o * 100 for o in other if abs(o) <= 1] + list(percent_given)
+    else:
+        allowed = [a for o in other for a in _variants(o, percent_in_text)]
+    return any(_rounds_to(value, tol, a, truncatable) for a in allowed)
+
+
+def _truncatable(n: dict, base: float) -> bool:
+    """Ganze Zahl ab 1000, ohne Nachkommastellen und ohne Mengenfaktor geschrieben."""
+    return n["factor"] == 1 and _decimals(n["num"], base) == 0 and abs(base) >= 1000
 
 
 def _unverified(text, kpi_results, performed_action, issues) -> list[dict]:
-    kpi_values, other = _sources(kpi_results, performed_action, issues)
+    kpi_values, other, percent_given = _sources(kpi_results, performed_action, issues)
     out = []
     for n in _scan(text):
         if _ignored(n):
             continue
         percent = "%" in n["raw"]
         candidates = list(zip([n["base"]] + n["base_alternatives"], [n["value"]] + n["alternatives"]))
-        if not any(_verified(v, _tolerance(b, _decimals(n["num"], b), n["factor"]), percent, kpi_values, other)
+        if not any(_verified(v, _tolerance(b, _decimals(n["num"], b), n["factor"]), percent, kpi_values, other,
+                             percent_given, _truncatable(n, b))
                    for b, v in candidates):
             out.append(n)
     return out
