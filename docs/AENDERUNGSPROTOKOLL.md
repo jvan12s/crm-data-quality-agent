@@ -327,3 +327,21 @@ Anlass: Der erste echte Lauf mit `ministral-3:3b` dauerte 207,6 s (Prüfung 76,2
 - **Problem:** Ein Lauf dauert auf der CPU etwa 3-4 Minuten; ohne Fortschritt wirkt die Oberfläche eingefroren. Hochgeladene Kundendaten im Repo-Ordner sind außerdem ein Datenschutz- und Versionierungsrisiko.
 - **Nachher:** Eingaben fließen in den Startzustand. Uploads liegen unter `<OUTPUT_DIR>/uploads/` mit bereinigtem Basisnamen (kein Pfad-Trick, Sonderzeichen werden zu `_`). Jeder Knoten meldet sich mit seiner Dauer, am Ende steht die Gesamtlaufzeit. Warnungen zu nicht verifizierten Zahlen stehen über dem Report, KI-Hinweise (`llm_warnings`) im Datenqualitäts-Tab. "Ollama nicht erreichbar" und "Modell nicht installiert" erscheinen als verständliche Meldung mit dem passenden `ollama pull`-Befehl. Die Kommandozeile nutzt jetzt dieselben Knotennamen.
 - **Warum:** Die Fortschrittsanzeige macht die Wartezeit nachvollziehbar; die Hilfsfunktionen ohne Streamlit-Abhängigkeit sind einzeln testbar. Die Ergebnisse liegen in `st.session_state`, damit ein Klick auf einen Download-Button sie nicht löscht.
+
+## Task 7b – Feinschliff nach dem Live-Test
+
+Anlass: echte Fehlalarme im Live-Test mit `ministral-3:3b` (139 s): "26.900 €" (berechnet 26896,89) und "8.830 €" (berechnet 8826,63) wurden als nicht verifiziert markiert, in einem früheren Lauf auch "26.9k €".
+
+### A – Zahlenprüfung
+- **Was:** (1) Ganze Zahlen ab 1000 mit k >= 1 Endnullen gelten als belegt, wenn ein erlaubter Wert höchstens 0,5 · 10^k entfernt liegt (alle Quellen). (2) Mengensuffixe `k`, `Tsd.`, `Mio.` multiplizieren mit 1.000 bzw. 1.000.000; Toleranz = halbe gezeigte Dezimalstelle × Faktor; die Markierung steht hinter dem Suffix. (3) Leerzeichen (auch U+202F/U+00A0) als Tausendertrenner werden als eine Zahl gelesen.
+- **Vorher:** Nur Rundung auf die im Text gezeigten Nachkommastellen; "26.900" gegen 26896,89 fiel durch, "26.9k" wurde als 26,9 gelesen, "50 000" als zwei Zahlen.
+- **Problem:** Das kleine Modell rundet auf Zehner/Hunderter oder schreibt "k"; korrekte Werte wurden als verdächtig markiert und entwerteten den Warnhinweis.
+- **Nachher:** 27.000 und 26.900 gelten gegen 26896,89 als belegt, 28.000 und 26.950 weiterhin nicht (zu weit weg gemessen an der gezeigten Genauigkeit).
+- **Warum:** Die Toleranz folgt der Genauigkeit, die der Text selbst zeigt; erfundene Werte bleiben auffällig.
+
+### B – Oberfläche
+- **Was:** Seitentitel "CRM Data Quality Agent" mit Icon; Upload setzt den Beispieldaten-Merker zurück, zusätzlicher Button "Beispieldaten abwählen"; Hinweis "Ergebnis stammt vom letzten Lauf mit anderen Eingaben." bei geänderter Fragestellung, KPI-Liste oder Datei; bei einer Ausnahme zeigt der Status-Kasten "Analyse fehlgeschlagen" (Fehlerstatus) vor der Fehlermeldung.
+- **Vorher:** Tab-Titel "Streamlit", Merker nicht zurücksetzbar, altes Ergebnis ohne Hinweis, Status "Analyse läuft …" auch nach einem Fehler.
+- **Problem:** Irreführende Anzeige im Live-Test.
+- **Nachher:** Anzeige entspricht dem tatsächlichen Zustand.
+- **Warum:** Die beim Lauf gespeicherten Eingaben werden mit den aktuellen verglichen; kein zusätzlicher Zustand nötig.

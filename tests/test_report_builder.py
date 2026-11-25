@@ -127,3 +127,37 @@ def test_relative_toleranz_nur_fuer_kpi_werte():
     assert find_unverified_numbers("Wert 4711 und 4708", nur_statistik, []) == ["4711"]
     als_kpi = _kpi_results([_kpi("CLV", 4708.4, einheit="EUR")])
     assert find_unverified_numbers("Wert 4711 und 4708", als_kpi, []) == []
+
+
+def _mittel(wert):
+    return _kpi_results(je_kategorie={"segment": {"Basis": {"einlagen_eur": {"mittelwert": wert}}}})
+
+
+def test_rundung_auf_hunderter_und_zehner():
+    kr = _mittel(26896.89)
+    assert find_unverified_numbers("Basis liegt bei 26.900 €.", kr, []) == []
+    assert find_unverified_numbers("Bayern liegt bei 8.830 €.", _mittel(8826.63), []) == []
+
+
+def test_rundung_auf_tausender_grenzen():
+    kr = _mittel(26896.89)
+    assert find_unverified_numbers("Wert 27.000 €", kr, []) == []
+    assert find_unverified_numbers("Wert 28.000 €", kr, []) == ["28.000"]
+    assert find_unverified_numbers("Wert 26.950 €", kr, []) == ["26.950"]
+
+
+def test_mengensuffixe():
+    kr = _mittel(26896.89)
+    assert find_unverified_numbers("Wert 26.9k € und 26,9 Tsd. €", kr, []) == []
+    assert find_unverified_numbers("Wert 30k €", kr, []) == ["30k"]
+    assert find_unverified_numbers("1,2 Mio. Euro", _mittel(1203000), []) == []
+    text = "Wert 27k und 99 Tsd."
+    report, unverified = build_report(text, _mittel(26896.89), [], [])
+    assert unverified == ["99 Tsd."]
+    assert "99 Tsd. ⚠" in report and "27k ⚠" not in report
+
+
+def test_leerzeichen_als_tausendertrenner():
+    assert [v for _, v in extract_numbers("Summe 50 000 und 12 345,5 EUR")] == [50000.0, 12345.5]
+    assert [v for _, v in extract_numbers("Summe 50 000 und 7 000")] == [50000.0, 7000.0]
+    assert find_unverified_numbers("Summe 50 000 €", _mittel(50012), []) == []
