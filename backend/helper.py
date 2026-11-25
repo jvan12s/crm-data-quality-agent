@@ -1,18 +1,33 @@
+import ast
 import csv
+import pandas as pd
 from langchain_core.messages import HumanMessage
 
-def detect_delimiter(path: str) -> str:
+def detect_delimiter(path: str, encoding: str = "utf-8") -> str:
     """
     Erkenne den Delimiter einer CSV-Datei.
     Fokussiert auf , und ;, kann aber erweitert werden.
     """
-    with open(path, "r", newline="", encoding="utf-8") as f:
+    with open(path, "r", newline="", encoding=encoding) as f:
         sample = f.read(4096)  # kleines Sample
         f.seek(0)
         sniffer = csv.Sniffer()
         dialect = sniffer.sniff(sample, delimiters=",;")
         return dialect.delimiter
-    
+
+
+def read_csv_auto(path: str) -> pd.DataFrame:
+    """
+    Liest eine CSV mit automatisch erkanntem Delimiter.
+    Encoding: utf-8-sig (entfernt ein BOM), bei UnicodeDecodeError cp1252.
+    """
+    try:
+        sep = detect_delimiter(path, "utf-8-sig")
+        return pd.read_csv(path, sep=sep, encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        sep = detect_delimiter(path, "cp1252")
+        return pd.read_csv(path, sep=sep, encoding="cp1252")
+
 
 
 def select_outlier_columns(model, df) -> list[str]:
@@ -46,7 +61,9 @@ Beispiel: ["account_balance", "product_count"]
     resp = model.invoke([HumanMessage(content=prompt)])
     # Erwartet, dass das Modell eine gültige Python-Liste zurückgibt
     try:
-        selected = eval(resp.content, {"__builtins__": {}}, {})
+        selected = ast.literal_eval(resp.content)
+        if not isinstance(selected, (list, tuple)):
+            raise ValueError("keine Liste")
     except Exception:
         selected = num_cols  # Fallback: alle numerischen Spalten
 
