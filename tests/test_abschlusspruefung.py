@@ -184,3 +184,48 @@ def test_i3_beispielreport_ohne_neue_markierungen(fake_llm, tmp_output):
     summary = doc.split("## Zusammenfassung (KI-generiert)")[1].split("## Berechnete Kennzahlen")[0]
     assert "⚠" not in summary
     assert _check(summary, result) == []
+
+
+# --- I4: Absturzpfade durch Modellausgaben -----------------------------------------------------
+
+CHECK = "You MUST use the provided tools"
+
+
+def _tool_call_msg(z):
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content="", tool_calls=[
+        {"name": "checking_outliers_semantic", "id": "c1", "args": {"csv_path": "erfunden.csv", "z_threshold": z}},
+        {"name": "checking_duplicates", "id": "c2", "args": {"csv_path": "erfunden.csv", "extra": 1}},
+    ])
+
+
+def test_i4_tool_argumente_des_llm_werden_verworfen(fake_llm):
+    from backend.agents.data_check_agent import check
+
+    fake_llm([(JUDGE, '["alter"]')])
+    base = check(DataReportState(raw_data=DEMO))
+    for z in ("hoch", 0.1):  # unlesbar bzw. viel zu niedrige Schwelle: beides wird ignoriert (fest 3)
+        fake_llm([(CHECK, _tool_call_msg(z)), (JUDGE, '["alter"]')])
+        out = check(DataReportState(raw_data=DEMO))
+        assert sorted(out["issues"]) == sorted(base["issues"])  # Reihenfolge folgt den Tool-Aufrufen
+        assert out["outlier_columns"] == ["alter"]
+
+
+def test_i4_output_parser_exception_faellt_zurueck(fake_llm):
+    from langchain_core.exceptions import OutputParserException
+
+    from backend.agents.data_check_agent import check
+    from backend.helper import safe_invoke, take_llm_warnings
+
+    take_llm_warnings()
+    llm = fake_llm([], default=OutputParserException("kaputtes Tool-Call-JSON"))
+    assert safe_invoke(llm, "x", context="Test") is None
+    assert take_llm_warnings() == ["Das Sprachmodell lieferte bei „Test“ eine fehlerhafte Antwort; "
+                                   "stattdessen wurde das regelbasierte Verfahren genutzt."]
+    fake_llm([(JUDGE, '["alter"]')])
+    base = check(DataReportState(raw_data=DEMO))
+    fake_llm([(CHECK, OutputParserException("kaputt")), (JUDGE, '["alter"]')])
+    out = check(DataReportState(raw_data=DEMO))
+    assert out["issues"] == base["issues"]
+    assert any("Werkzeugauswahl" in w for w in out["llm_warnings"])

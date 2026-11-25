@@ -5,6 +5,7 @@ import re
 import warnings
 
 import pandas as pd
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage
 from ollama import ResponseError
 
@@ -23,7 +24,8 @@ def take_llm_warnings() -> list[str]:
 def safe_invoke(llm, messages, *, context: str):
     """
     Ruft das LLM auf und gibt die Antwort zurück, bei fehlerhafter Modellantwort None
-    (z. B. kaputtes Tool-Call-JSON: ollama.ResponseError oder JSONDecodeError) plus
+    (z. B. kaputtes Tool-Call-JSON: ollama.ResponseError, JSONDecodeError oder
+    OutputParserException von LangChain) plus
     einen deutschen Hinweis in der Sammelstelle.
     Verbindungsfehler und ein fehlendes Modell (Status 404) werden bewusst NICHT
     abgefangen, damit die Oberfläche sie anzeigen kann.
@@ -34,7 +36,7 @@ def safe_invoke(llm, messages, *, context: str):
         if e.status_code == 404:
             raise
         reason = e.error
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, OutputParserException) as e:
         reason = str(e)
     print(f"LLM-Antwort fehlerhaft ({context}): {reason}")
     _LLM_WARNINGS.append(

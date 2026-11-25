@@ -255,8 +255,8 @@ def check(state:DataReportState) -> dict:
         tool_name = call["name"]
         if tool_name not in tools:
             continue
-        # Pfad nie dem LLM überlassen: immer die echte Datei aus dem State
-        args = {**call["args"], "csv_path": state.raw_data}
+        # Argumente nie dem LLM überlassen: nur die echte Datei aus dem State (Schwelle bleibt fest 3)
+        args = {"csv_path": state.raw_data}
         tool = tools[tool_name]
         tool_result = tool.invoke(args)
         called.add(tool_name)
