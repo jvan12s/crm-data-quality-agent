@@ -92,3 +92,38 @@ def test_tabellen_und_ueberschriften_werden_geprueft():
     kr = _kpi_results([_kpi("ARPU", 87.27, einheit="EUR/Monat")])
     text = "### Umsatz 777 EUR\n| KPI | Wert |\n|---|---|\n| ARPU | 87,27 |\n| CLV | 4711 |"
     assert find_unverified_numbers(text, kr, []) == ["777", "4711"]
+
+
+def _fixture():
+    return _kpi_results(
+        [_kpi("Churn Rate", 21.05), _kpi("CLV", 4708.4, einheit="EUR")],
+        numerisch={"umsatz": {"n": 31, "mittelwert": 47.08, "median": 72.63}},
+        aktualitaet={"letzte_aktivitaet": {"anteil_aktiv_90_tage": 0.1225}},
+    )
+
+
+def test_gerundeter_kpi_prozentwert_belegt():
+    assert find_unverified_numbers("Die Churn Rate liegt bei 21 % (genau 21,1 %).", _fixture(), []) == []
+
+
+def test_erfundener_prozentwert_auf_kleinem_fixture():
+    assert find_unverified_numbers("38 % der Kunden sind Premium.", _fixture(), []) == ["38 %"]
+
+
+def test_mal_100_nur_fuer_anteile():
+    # 0.1225 ist ein Anteil -> 12,25 % belegt; 47.08 ist kein Anteil -> 4708 nicht über ×100 belegt
+    kr = _kpi_results(numerisch={"umsatz": {"mittelwert": 47.08}},
+                      aktualitaet={"a": {"anteil_aktiv_90_tage": 0.1225}})
+    assert find_unverified_numbers("Aktiv: 12,25 %, Summe 4708.", kr, []) == ["4708"]
+
+
+def test_durch_100_nicht_bei_prozentangabe():
+    kr = _kpi_results(numerisch={"umsatz": {"n": 31}})
+    assert find_unverified_numbers("Anteil 0,31 und 0,31 %", kr, []) == ["0,31 %"]
+
+
+def test_relative_toleranz_nur_fuer_kpi_werte():
+    nur_statistik = _kpi_results(numerisch={"umsatz": {"mittelwert": 4708.4}})
+    assert find_unverified_numbers("Wert 4711 und 4708", nur_statistik, []) == ["4711"]
+    als_kpi = _kpi_results([_kpi("CLV", 4708.4, einheit="EUR")])
+    assert find_unverified_numbers("Wert 4711 und 4708", als_kpi, []) == []

@@ -260,10 +260,10 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Warum:** Rechnen ist Aufgabe des Codes, Formulieren die des Modells.
 
 ### Zahlenprüfung: markieren statt löschen
-- **Was:** Jede Zahl der Zusammenfassung wird mit allen Zahlen aus `kpi_results`, Befunden und Bereinigungsschritten verglichen (auch ×100 und ÷100, Toleranz 1 % oder Rundung); nicht belegte Zahlen bekommen ein ` ⚠` und stehen im Abschnitt "Nicht verifizierte Angaben". Ganze Zahlen 0–10, Jahreszahlen und Datumsangaben werden nicht geprüft.
+- **Was:** Jede Zahl der Zusammenfassung wird mit den Zahlen aus `kpi_results`, Befunden und Bereinigungsschritten verglichen. KPI-Werte gelten mit 1 % Toleranz oder gerundet als belegt, alle anderen Zahlen nur gerundet auf die im Text gezeigten Nachkommastellen; ×100 gilt nur für Anteile (≤ 1), ÷100 nur für Zahlen ohne `%`. Nicht belegte Zahlen bekommen ein ` ⚠` und stehen im Abschnitt "Nicht verifizierte Angaben"; ganze Zahlen 0–10, Jahreszahlen und Datumsangaben werden nicht geprüft.
 - **Vorher:** Ob eine Zahl im Text stimmt, war nicht zu erkennen.
 - **Problem:** Auch mit gutem Prompt erfindet ein 3B-Modell gelegentlich Zahlen.
-- **Nachher:** Erfundene Zahlen bleiben im Text stehen, sind aber markiert; die Liste steht auch im State (`unverified_numbers`) und in der Konsole. Die Prüfung ist bewusst großzügig: Eine Zahl, die zufällig nahe an einem berechneten Wert liegt, gilt als belegt, also bedeutet "nicht markiert" nur "nicht offensichtlich erfunden".
+- **Nachher:** Erfundene Zahlen bleiben im Text stehen, sind aber markiert; die Liste steht auch im State (`unverified_numbers`) und in der Konsole. ⚠ heißt: Die Zahl steht so in keinem berechneten Wert. Kein ⚠ heißt: Sie entspricht einem berechneten Wert (gerundet) – nicht zwingend dem, auf den sich der Satz bezieht (auf den Demo-Daten trifft das zufällig auf rund ein Drittel der Zahlen 11–99 zu, aber nur auf 2 % der Zahlen 100–999).
 - **Warum:** Löschen würde Sätze zerstören und den Fehler verstecken, ein neuer LLM-Lauf würde die Laufzeit verdoppeln, ohne Erfolg zu garantieren. Markieren macht das Problem sichtbar und kostet keine Zeit.
 
 ### Skript `scripts/run_pipeline.py`
@@ -272,3 +272,10 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Laufzeit und Ergebnis mit dem echten Modell ließen sich nicht reproduzierbar messen.
 - **Nachher:** Ein Befehl für einen kompletten Lauf; die Zeiten zeigen, welcher Knoten wie lange braucht.
 - **Warum:** Lokale kleine Modelle sind langsam, daher braucht es Messwerte, um gezielt zu sparen.
+
+### Fix-Runde 1: strengere Zahlenprüfung
+- **Was:** ×100 nur noch für Anteile (|x| ≤ 1), ÷100 nur ohne `%` im Text, 1 % Toleranz nur noch gegen KPI-Werte; alle übrigen Zahlen müssen gerundet exakt passen.
+- **Vorher:** Jede der rund 250 Zahlen galt mit ×100, ÷100 und 1 % Toleranz als Beleg.
+- **Problem:** Auf den Demo-Daten galten zufällig 22 % der Zahlen 100–999 und 31 % der Zahlen 1.000–9.999 als belegt, auch erfundene wie 4711.
+- **Nachher:** Noch 2 % (100–999) bzw. 4 % (1.000–9.999); gerundete KPI-Werte wie "21 %" für 21,05 bleiben belegt.
+- **Warum:** Ein fehlendes ⚠ soll mehr aussagen als "irgendwo gibt es eine ähnliche Zahl".

@@ -92,15 +92,33 @@ def _collect(obj, out: list[float]) -> None:
             _collect(item, out)
 
 
-def _allowed(kpi_results, performed_action, issues) -> list[float]:
-    base: list[float] = []
-    _collect(kpi_results, base)
-    _collect(list(performed_action or []), base)
-    _collect(list(issues or []), base)
-    allowed = []
-    for v in base:
-        allowed += [v, v * 100, v / 100]
-    return allowed
+def _sources(kpi_results, performed_action, issues) -> tuple[list[float], list[float]]:
+    """Belegte Zahlen: (KPI-Werte, alle übrigen Zahlen aus kpi_results, Bereinigung und Befunden)."""
+    kpi_results = kpi_results or {}
+    kpi_values: list[float] = []
+    rest_of_kpis = []
+    for k in kpi_results.get("kpis") or []:
+        if isinstance(k, dict):
+            _collect(k.get("wert"), kpi_values)
+            rest_of_kpis.append({key: value for key, value in k.items() if key != "wert"})
+        else:
+            rest_of_kpis.append(k)
+    other: list[float] = []
+    _collect({key: value for key, value in kpi_results.items() if key != "kpis"}, other)
+    _collect(rest_of_kpis, other)
+    _collect(list(performed_action or []), other)
+    _collect(list(issues or []), other)
+    return kpi_values, other
+
+
+def _variants(value: float, percent_in_text: bool) -> list[float]:
+    """×100 nur für Anteile (|x| ≤ 1), ÷100 nur, wenn die Zahl im Text kein `%` trägt."""
+    out = [value]
+    if abs(value) <= 1:
+        out.append(value * 100)
+    if not percent_in_text:
+        out.append(value / 100)
+    return out
 
 
 def _ignored(n: dict) -> bool:
@@ -110,23 +128,32 @@ def _ignored(n: dict) -> bool:
     return 0 <= value <= 10 or 1900 <= value <= 2100
 
 
-def _matches(value: float, decimals: int, allowed: list[float]) -> bool:
-    half_unit = 0.5 * 10 ** -decimals + 1e-9 if decimals <= 2 else 0.0
-    for a in allowed:
-        diff = abs(abs(value) - abs(a))
-        if diff <= 0.01 * abs(a) or diff <= half_unit:
-            return True
+def _rounds_to(value: float, decimals: int, allowed: float) -> bool:
+    """Der Text zeigt `allowed`, gerundet auf die Nachkommastellen der Schreibweise."""
+    return abs(abs(value) - abs(allowed)) <= 0.5 * 10 ** -decimals + 1e-9
+
+
+def _verified(value: float, decimals: int, percent_in_text: bool, kpi_values, other) -> bool:
+    for k in kpi_values:
+        for a in _variants(k, percent_in_text):
+            if abs(abs(value) - abs(a)) <= 0.01 * abs(a) or _rounds_to(value, decimals, a):
+                return True
+    for o in other:
+        for a in _variants(o, percent_in_text):
+            if _rounds_to(value, decimals, a):
+                return True
     return False
 
 
 def _unverified(text, kpi_results, performed_action, issues) -> list[dict]:
-    allowed = _allowed(kpi_results, performed_action, issues)
+    kpi_values, other = _sources(kpi_results, performed_action, issues)
     out = []
     for n in _scan(text):
         if _ignored(n):
             continue
+        percent = "%" in n["raw"]
         candidates = [n["value"]] + n["alternatives"]
-        if not any(_matches(v, _decimals(n["num"], v), allowed) for v in candidates):
+        if not any(_verified(v, _decimals(n["num"], v), percent, kpi_values, other) for v in candidates):
             out.append(n)
     return out
 
