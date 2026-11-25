@@ -1,7 +1,45 @@
 import ast
 import csv
+import json
+
 import pandas as pd
 from langchain_core.messages import HumanMessage
+from ollama import ResponseError
+
+# Sammelstelle für Hinweise zu fehlerhaften LLM-Antworten. Jeder Knoten leert sie beim Start
+# (take_llm_warnings) und gibt sie am Ende als State-Feld `llm_warnings` zurück.
+_LLM_WARNINGS: list[str] = []
+
+
+def take_llm_warnings() -> list[str]:
+    """Gibt die gesammelten Hinweise zurück und leert die Sammelstelle."""
+    taken = list(_LLM_WARNINGS)
+    _LLM_WARNINGS.clear()
+    return taken
+
+
+def safe_invoke(llm, messages, *, context: str):
+    """
+    Ruft das LLM auf und gibt die Antwort zurück, bei fehlerhafter Modellantwort None
+    (z. B. kaputtes Tool-Call-JSON: ollama.ResponseError oder JSONDecodeError) plus
+    einen deutschen Hinweis in der Sammelstelle.
+    Verbindungsfehler und ein fehlendes Modell (Status 404) werden bewusst NICHT
+    abgefangen, damit die Oberfläche sie anzeigen kann.
+    """
+    try:
+        return llm.invoke(messages)
+    except ResponseError as e:
+        if e.status_code == 404:
+            raise
+        reason = e.error
+    except json.JSONDecodeError as e:
+        reason = str(e)
+    print(f"LLM-Antwort fehlerhaft ({context}): {reason}")
+    _LLM_WARNINGS.append(
+        f"Das Sprachmodell lieferte bei „{context}“ eine fehlerhafte Antwort; "
+        "stattdessen wurde das regelbasierte Verfahren genutzt."
+    )
+    return None
 
 def detect_delimiter(path: str, encoding: str = "utf-8") -> str:
     """
@@ -119,7 +157,9 @@ Gib die Liste der ausgewählten Spalten als Python-Liste von Strings zurück.
 Beispiel: ["account_balance", "product_count"]
 """
 
-    resp = model.invoke([HumanMessage(content=prompt)])
+    resp = safe_invoke(model, [HumanMessage(content=prompt)], context="Auswahl der Ausreißer-Spalten")
+    if resp is None:
+        return num_cols  # Fallback: alle numerischen Spalten
     # Erwartet, dass das Modell eine gültige Python-Liste zurückgibt
     try:
         selected = ast.literal_eval(resp.content)
@@ -157,7 +197,9 @@ Beispiele:
 Antwortformat NUR als 'problematisch' oder 'plausibel'.
 """
 
-    resp = model.invoke([HumanMessage(content=prompt)])
+    resp = safe_invoke(model, [HumanMessage(content=prompt)], context=f"Ausreißer-Bewertung für Spalte {column_name}")
+    if resp is None:
+        return False  # wie bei unklarer Antwort: als plausibel behandeln
     text = (resp.content or "").lower()
     return "problematisch" in text
 

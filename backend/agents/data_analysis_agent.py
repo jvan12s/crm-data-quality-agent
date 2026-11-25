@@ -5,7 +5,7 @@ import pandas as pd
 from backend.state import DataReportState 
 from langchain_core.tools import tool
 from backend.models.llm_model import model
-from backend.helper import detect_delimiter
+from backend.helper import detect_delimiter, safe_invoke, take_llm_warnings
 from backend.templates.analyze_template import analyze_prompt
 from langchain_core.messages import HumanMessage
 
@@ -18,6 +18,12 @@ def _strip_code_fences(text: str) -> str:
 
 def _lines(items) -> str:
     return "\n".join(f"- {item}" for item in items) if items else "(keine)"
+
+
+AI_UNAVAILABLE_NOTE = (
+    "*KI-Zusammenfassung nicht verfügbar: Das Sprachmodell hat eine fehlerhafte Antwort geliefert. "
+    "Die berechneten Kennzahlen unten sind vollständig.*"
+)
 
 
 def analysis(state:DataReportState) -> dict:
@@ -39,7 +45,10 @@ def analysis(state:DataReportState) -> dict:
         issues=_lines(state.issues),
         performed_action=_lines(state.performed_action),
     )
-    response = model.invoke(messages)
+    take_llm_warnings()  # Reste früherer Aufrufe verwerfen
+    response = safe_invoke(model, messages, context="KI-Zusammenfassung")
+    if response is None:
+        return {"analysis_text": AI_UNAVAILABLE_NOTE, "llm_warnings": take_llm_warnings()}
     content = response.content if isinstance(response.content, str) else str(response.content)
     return {"analysis_text": _strip_code_fences(content)}
 

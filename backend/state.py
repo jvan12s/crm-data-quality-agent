@@ -1,3 +1,5 @@
+import operator
+
 from pydantic import BaseModel
 from typing import Any, Literal, List, Optional, Dict
 from typing import Annotated
@@ -33,6 +35,7 @@ class DataReportState(BaseModel):
     issues: List[str] = []
     outlier_columns: List[str] = []
     performed_action: List[str] = []
+    llm_warnings: Annotated[List[str], operator.add] = []
     df_schema: Optional[dict] = None
     df_summary: Optional[dict] = None
     df_profile: str =  ""

@@ -2,6 +2,8 @@
 
 Tests rufen nie Ollama oder das Netzwerk auf.
 """
+from typing import Any
+
 import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -11,14 +13,14 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 class RuleBasedFakeLLM(BaseChatModel):
     """Regelbasiertes Fake-LLM.
 
-    rules: Liste aus (Schlüsselwort, Antwort). Die erste Regel, deren Schlüsselwort
+    rules: Liste aus (Schlüsselwort, Antwort). Eine Exception-Instanz als Antwort (auch als default) wird geworfen. Die erste Regel, deren Schlüsselwort
     (case-insensitive) im Text der letzten Nachricht vorkommt, liefert die Antwort.
     Antworten als str werden zu AIMessage(content=str), AIMessage-Objekte
     (z. B. mit tool_calls) werden unverändert (als Kopie) zurückgegeben.
     """
 
     rules: list = []
-    default: str = ""
+    default: Any = ""
     calls: list = []
 
     @property
@@ -37,6 +39,8 @@ class RuleBasedFakeLLM(BaseChatModel):
             if keyword.lower() in text.lower():
                 answer = response
                 break
+        if isinstance(answer, Exception):
+            raise answer
         if isinstance(answer, AIMessage):
             msg = answer.model_copy(deep=True)
         else:

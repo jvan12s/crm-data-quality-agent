@@ -196,7 +196,7 @@ def _bullets(items: list[str], empty: str) -> list[str]:
 
 
 def build_report(analysis_text: str, kpi_results: dict, issues: list[str],
-                 performed_action: list[str]) -> tuple[str, list[str]]:
+                 performed_action: list[str], llm_warnings: list[str] | None = None) -> tuple[str, list[str]]:
     """Markdown-Report um die KI-Zusammenfassung; zweites Element = nicht belegte Zahlen."""
     kpi_results = kpi_results or {}
     issues, performed_action = list(issues or []), list(performed_action or [])
@@ -234,6 +234,9 @@ def build_report(analysis_text: str, kpi_results: dict, issues: list[str],
     lines += ["## Datenqualität: Befunde", ""] + _bullets(issues, "_Keine Befunde._") + [""]
     lines += ["## Durchgeführte Bereinigung", ""]
     lines += _bullets(performed_action, "_Keine Bereinigung durchgeführt._") + [""]
+
+    if llm_warnings:
+        lines += ["## Hinweise zur KI-Verarbeitung", ""] + _bullets(_unique(llm_warnings), "") + [""]
 
     if unverified_raw:
         lines += ["## Nicht verifizierte Angaben", "",

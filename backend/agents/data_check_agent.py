@@ -7,7 +7,7 @@ from backend.templates.check_template import check_prompt
 #from templates.base_template import base_prompt
 from langchain_core.messages import HumanMessage
 from langchain_core.messages import ToolMessage
-from backend.helper import detect_delimiter, find_inconsistent_categories, llm_judge_outliers, read_csv_auto, select_outlier_columns
+from backend.helper import detect_delimiter, find_inconsistent_categories, llm_judge_outliers, read_csv_auto, safe_invoke, select_outlier_columns, take_llm_warnings
 import json
 
 
@@ -87,7 +87,9 @@ Spaltenprofil:
 {profile}
 """
 
-    msg = model.invoke([HumanMessage(content=prompt)])
+    msg = safe_invoke(model, [HumanMessage(content=prompt)], context="Erkennung der Spaltentypen")
+    if msg is None:
+        return {}
     # hier noch robust JSON parsen
     raw = (msg.content or "").strip()
 
@@ -183,6 +185,7 @@ def merge_check_results(results: list[dict]) -> dict:
 
 
 def check(state:DataReportState) -> dict:
+    take_llm_warnings()  # Reste früherer Aufrufe verwerfen
 
     # profile bauen
     profile = create_df_profile(state.raw_data)
@@ -206,11 +209,10 @@ def check(state:DataReportState) -> dict:
     
     initial_prompt = check_prompt #base_prompt + check_prompt
     messages = [HumanMessage(content= initial_prompt.format(csv_path=state.raw_data, kpi=state.kpi, request=state.request, df_schema = schema, df_summary= summary, df_profile= profile_text))]
-    check_output = check_llm.invoke(messages)
-    print("model invoke erfolgreich im check agent")
+    check_output = safe_invoke(check_llm, messages, context="Werkzeugauswahl der Qualitätsprüfung")
 
     #messages und Tool-Ergebnisse
-    new_messages = [check_output]
+    new_messages = [check_output] if check_output is not None else []
     results: list[dict] = []
     called: set[str] = set()
     
@@ -254,6 +256,7 @@ def check(state:DataReportState) -> dict:
         "df_schema": schema,
         "df_summary": summary,
         "df_profile": profile_text,
+        "llm_warnings": take_llm_warnings(),
     }
 
 """

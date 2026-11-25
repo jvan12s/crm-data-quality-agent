@@ -279,3 +279,11 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Auf den Demo-Daten galten zufällig 22 % der Zahlen 100–999 und 31 % der Zahlen 1.000–9.999 als belegt, auch erfundene wie 4711.
 - **Nachher:** Noch 2 % (100–999) bzw. 4 % (1.000–9.999); gerundete KPI-Werte wie "21 %" für 21,05 bleiben belegt.
 - **Warum:** Ein fehlendes ⚠ soll mehr aussagen als "irgendwo gibt es eine ähnliche Zahl".
+
+## Task 6b – Robustheit gegen fehlerhafte KI-Antworten
+
+- **Was:** Neue Hilfsfunktion `safe_invoke` (`backend/helper.py`) für jeden LLM-Aufruf: Bei einer fehlerhaften Modellantwort (`ollama.ResponseError`, `JSONDecodeError`) liefert sie `None` und merkt sich einen deutschen Hinweis. Jeder Aufrufer fällt auf sein regelbasiertes Verhalten zurück (Prüf-/Bereinigungs-Tools laufen ohne Modellwahl, Spaltentypen `{}`, alle numerischen Spalten, Ausreißer "plausibel", Hinweistext statt KI-Zusammenfassung). Der Report zeigt die Hinweise im Abschnitt "Hinweise zur KI-Verarbeitung"; die Bereinigung vermerkt es zusätzlich in `performed_action`. Neues State-Feld `llm_warnings`.
+- **Vorher:** Jeder `invoke`-Aufruf war ungeschützt.
+- **Problem:** Im ersten echten Lauf mit dem lokalen Modell brach der Knoten `preprocess` nach 185 s ab (`invalid character ',' after object key`): Das Modell hatte kaputtes Tool-Call-JSON erzeugt, und die ganze Pipeline war verloren.
+- **Nachher:** Die Pipeline läuft durch und liefert einen vollständigen Report, auch wenn jeder LLM-Aufruf scheitert; im Report steht, welcher Schritt regelbasiert ersetzt wurde.
+- **Warum:** Kein erneuter Versuch, weil jeder Aufruf auf der CPU lange dauert und das Modell denselben Fehler wiederholen kann; die deterministische Rückfalllogik liefert das vollständige Ergebnis ohnehin. Verbindungsfehler und ein fehlendes Modell (Status 404) werden bewusst nicht abgefangen: Dort hilft kein Fallback, der Nutzer muss "Ollama nicht erreichbar / Modell fehlt" sehen.
