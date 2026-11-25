@@ -91,8 +91,8 @@ def find_inconsistent_categories(df: pd.DataFrame) -> dict[str, list[list[str]]]
     found: dict[str, list[list[str]]] = {}
     for col in df.columns:
         series = df[col].dropna()
-        if series.dtype != object and str(series.dtype) != "string":
-            continue
+        if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
+            continue  # nur Textspalten (object, "string" und der pandas-3-Typ "str")
         if series.nunique() > 50:
             continue
         groups: dict[str, set[str]] = {}

@@ -247,3 +247,37 @@ def test_i5_analyse_prompt_nennt_median_fuer_gruppenvergleiche():
 
     assert ("Für Vergleiche zwischen Gruppen den Median verwenden; Mittelwerte können durch einzelne "
             "Extremwerte verzerrt sein.") in Analyze_template
+
+
+# --- Minors ----------------------------------------------------------------------------------------
+
+def test_m1_textspalten_auch_mit_neuem_string_typ():
+    from backend.helper import find_inconsistent_categories
+
+    with pd.option_context("future.infer_string", True):  # Standard ab pandas 3: Datentyp "str"
+        df = pd.DataFrame({"segment": ["Premium", "premium", "Basis"]})
+        assert find_inconsistent_categories(df) == {"segment": [["Premium", "premium"]]}
+
+
+def test_m2_find_bevorzugt_numerische_und_monatsspalten(tmp_path):
+    p = tmp_path / "m2.csv"
+    pd.DataFrame({
+        "churn_grund": ["Preis", "Umzug", "Preis"],
+        "gekuendigt": [1, 0, 0],
+        "umsatz_kategorie": ["hoch", "niedrig", "hoch"],
+        "umsatz_jahr_eur": [1200.0, 600.0, 2400.0],
+        "umsatz_monat_eur": [100.0, 50.0, 200.0],
+        "laufzeit": [10, 20, 30],
+    }).to_csv(p, sep=";", index=False)
+    churn, arpu, clv = compute_kpis(str(p), ["Churn Rate", "ARPU", "CLV"])["kpis"]
+    assert churn["wert"] == 33.33
+    assert arpu["wert"] == 116.67
+    assert clv["wert"] == round((100 * 10 + 50 * 20 + 200 * 30) / 3, 2)
+
+
+def test_m3_streamlit_telemetrie_aus():
+    import tomllib
+    from pathlib import Path
+
+    config = tomllib.loads(Path(".streamlit/config.toml").read_text(encoding="utf-8"))
+    assert config["browser"]["gatherUsageStats"] is False
