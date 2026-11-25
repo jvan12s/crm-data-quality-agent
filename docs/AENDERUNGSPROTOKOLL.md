@@ -45,3 +45,26 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Fehler fallen erst beim manuellen Ausführen auf.
 - **Nachher:** Jeder Pull Request läuft durch Lint (ruff, nur schwere Fehlerklassen) und pytest. `pyproject.toml` enthält Minimal-Metadaten, weil die CI bei vorhandener Datei `pip install .` ausführt.
 - **Warum:** Frühe, automatische Rückmeldung; das Lint ist bewusst auf echte Fehler beschränkt, damit Jans Code nicht umformatiert werden muss.
+
+## Task 2 – Eigene Demo-Daten
+
+### Synthetischer CRM-Datensatz mit gezählten Fehlern
+- **Was:** `scripts/generate_demo_data.py` erzeugt reproduzierbar (fester Seed) `data/demo_kunden.csv` mit 500 fiktiven Kunden plus 8 Duplikaten, also 508 Zeilen.
+- **Vorher:** Das ursprüngliche Projekt nutzte externe Testdaten, die nicht veröffentlicht werden dürfen.
+- **Problem:** Ohne eigene Daten ist das Projekt nicht öffentlich zeigbar und nicht nachvollziehbar testbar.
+- **Nachher:** Der Datensatz enthält nur erfundene Werte (keine Namen, E-Mails, Telefonnummern, IBANs) und liegt eingecheckt im Repo; `tests/test_demo_data.py` prüft Form, Reproduzierbarkeit und alle Fehlerzahlen.
+- **Warum:** Jeder kann das Projekt ohne Datenschutzrisiko ausprobieren, und die Tests laufen ohne externe Abhängigkeit.
+
+### Bewusst eingebaute Fehler
+- **Was:** 25 fehlende `einlagen_eur`, 10 fehlende `letzte_aktivitaet`, 6 fehlende `gekuendigt`, 15 Kleinschreibungen und 5× `"Basis "` mit Leerzeichen im Segment, 2× `alter = 230`, 3× `einlagen_eur = 2.500.000` (plausibler Extremwert), 8 exakte Duplikate.
+- **Vorher:** Die Fehler der alten Daten waren weder gezählt noch dokumentiert.
+- **Problem:** Eine Qualitätsprüfung lässt sich nur bewerten, wenn bekannt ist, was sie finden muss.
+- **Nachher:** Jeder Fehler sitzt auf einer eigenen Zeile, die Duplikate stammen nur aus fehlerfreien Zeilen; nach dem Entfernen der Duplikate bleiben die übrigen Fehlerzahlen unverändert.
+- **Warum:** Spätere Tests für Prüfung, Bereinigung und KPIs können gegen exakte Zahlen assertieren; der Extremwert prüft, dass der Agent nicht jeden Ausreißer löscht.
+
+### Deutsches Schema
+- **Was:** Spalten wie `kundensegment`, `bundesland`, `einlagen_eur`, `gekuendigt` sind deutsch benannt, Trennzeichen `;`, UTF-8, Datum als `YYYY-MM-DD`.
+- **Vorher:** Kein eigenes, einheitliches Schema.
+- **Problem:** Englische Spaltennamen passen nicht zum deutschen CRM-Umfeld der Zielgruppe.
+- **Nachher:** Das Schema entspricht typischen deutschen CSV-Exporten (Excel-kompatibel); `gekuendigt` korreliert plausibel mit wenigen Produkten und lange zurückliegender Aktivität.
+- **Warum:** Realitätsnähe für das Portfolio, und die KPI-Analyse (Kündigungsquote) hat einen sichtbaren Zusammenhang zum Auswerten.
