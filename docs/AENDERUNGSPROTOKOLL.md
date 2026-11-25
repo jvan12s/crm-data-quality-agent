@@ -184,3 +184,61 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Unnötige Rechenzeit und ein Protokoll, das eine nicht stattgefundene Aktion behauptet.
 - **Nachher:** Ein LLM-Aufruf je Knoten; das Protokoll enthält nur Aktionen, die wirklich Daten geändert haben.
 - **Warum:** Weniger Aufrufe bei lokalem Modell und ein ehrliches Protokoll.
+
+## Task 5 – KPI-Knoten
+
+### Deterministischer KPI-Knoten
+- **Was:** Neuer Knoten `kpi` (`backend/agents/kpi_agent.py`) berechnet alle Zahlen des Reports mit pandas: Basisgrößen, Statistik je numerischer Spalte (ohne ID-/Flag-/Datumsspalten), Kategorien-Zählungen, Mittelwerte je Kategorie, Aktualität und die Standard-KPIs.
+- **Vorher:** Das LLM bekam nur ein Textprofil und sollte daraus selbst Zahlen nennen.
+- **Problem:** Ein lokales Sprachmodell rechnet unzuverlässig und kann Zahlen erfinden, ohne dass es auffällt.
+- **Nachher:** Alle Zahlen stammen aus pandas; das LLM formuliert später nur noch um, und eine Prüfung kann jede genannte Zahl dagegen abgleichen.
+- **Warum:** Zahlen müssen nachrechenbar sein, Sprache darf das LLM übernehmen.
+
+### KPI-Katalog statt LLM-Rechnung
+- **Was:** `backend/kpi_catalog.py` definiert sechs Standard-KPIs (Churn Rate, ARPU, CLV, Aktive-Kunden-Quote, Produkte pro Kunde, Durchschnittsalter) mit Aliasen, Einheit und Formel; die Spalten werden per Regex auf den Spaltennamen erkannt.
+- **Vorher:** `state.kpi` war eine Liste von Wunschbegriffen, die niemand berechnet hat.
+- **Problem:** Fehlt eine Spalte oder ist der Begriff unbekannt, hätte das LLM trotzdem eine Zahl geliefert.
+- **Nachher:** Jede KPI hat `berechenbar`, `grund` und `formel`; fehlt die Spalte, steht dort "keine passende Spalte gefunden" statt einer Zahl.
+- **Warum:** "Nicht berechenbar, weil …" ist ehrlicher als eine plausibel klingende Schätzung.
+
+### CLV-Definition
+- **Was:** CLV = Mittelwert aus Monatsumsatz × Monate seit Kundenbeginn bis zum Stichtag; Stichtag ist das späteste Aktivitätsdatum der Daten (sonst der späteste Kundenbeginn), Monate = Tage / 30.4375.
+- **Vorher:** Es gab keine Definition.
+- **Problem:** "CLV" wird oft als Prognose verstanden; diese Zahl ist keine.
+- **Nachher:** Es ist der bisherige, historische Kundenwert und steht so in der Formel der KPI; Zeilen mit Beginn nach dem Stichtag zählen nicht mit.
+- **Warum:** Eine Prognose bräuchte Annahmen zu Kündigung und Zukunft, die in den Daten nicht stehen.
+
+### Graph-Umbau und State-Feld
+- **Was:** Neue Kanten `preprocess → kpi → analysis`, die bedingte Kante von `Check` führt bei "high" jetzt nach `kpi`; `DataReportState` hat das Feld `kpi_results` (Standard `None`).
+- **Vorher:** `Check` (high) ging direkt zu `analysis`, es gab keinen Platz für berechnete Zahlen.
+- **Problem:** Der Report hätte bei sauberen und bereinigten Daten unterschiedliche Grundlagen gehabt.
+- **Nachher:** Beide Pfade laufen über `kpi`, das auf der bereinigten Datei (sonst der Rohdatei) rechnet und den State nicht verändert.
+- **Warum:** Ein gemeinsamer Zahlenstand für beide Pfade; der Report-Knoten (Task 6) bekommt `kpi_results` aus dem State.
+
+### Fix-Runde 1: einspaltige CSV
+- **Was:** `detect_delimiter` fängt `csv.Error` ab und nimmt `;`, wenn die Kopfzeile eines enthält, sonst `,`.
+- **Vorher:** Eine CSV mit nur einer Spalte brach mit "Could not determine delimiter" ab.
+- **Problem:** Der Sniffer braucht mindestens ein Trennzeichen im Text, um zu raten.
+- **Nachher:** Auch einspaltige Dateien lassen sich lesen und liefern lauter "nicht berechenbar".
+- **Warum:** Ein Randfall darf den Lauf nicht beenden.
+
+### Fix-Runde 1: CLV mit numerischer Laufzeit
+- **Was:** Ist die Beginn-Spalte numerisch (z. B. `tenure`), gelten die Werte direkt als Monate; Datumsspalten werden wie bisher in Monate umgerechnet; sonst "nicht berechenbar" mit Grund.
+- **Vorher:** Ganze Zahlen wurden als Datum von 1970 gelesen und ergaben einen CLV von 0.
+- **Problem:** Eine falsche, aber berechenbar wirkende Zahl.
+- **Nachher:** Die Annahme steht in der `formel` ("numerische Laufzeit-Spalte wird direkt als Monate interpretiert").
+- **Warum:** Laufzeit-Spalten sind in CRM-Daten meist Monatszahlen.
+
+### Fix-Runde 1: strengeres KPI-Matching
+- **Was:** `match_kpi` nimmt erst Gleichheit, danach nur noch ganze Wörter und erst ab 4 Zeichen; "age" und "alter" sind Aliase des Durchschnittsalters.
+- **Vorher:** Jeder Teilstring zählte, z. B. "age" traf ARPU ("aver**age**").
+- **Problem:** Falsche KPI-Zuordnung ohne Hinweis.
+- **Nachher:** Einzelne Wörter wie "user" oder "kunde" treffen keine KPI; "wie hoch ist die churn rate?" trifft die Churn Rate.
+- **Warum:** Lieber keine Zuordnung als eine falsche.
+
+### Fix-Runde 2: Ganzzahl-Datum und Satzzeichen
+- **Was:** Eine ganzzahlige Beginn-Spalte mit Werten zwischen 19000101 und 21001231 wird als Datum (`YYYYMMDD`) gelesen, sonst als Monate; `match_kpi` zerlegt Anfrage und Aliase mit `\w+` in Wörter.
+- **Vorher:** `20240101` galt als Laufzeit von gut 20 Millionen Monaten; "Was ist der ARPU?" und "kündigungsquote?" fanden keine KPI.
+- **Problem:** Absurde Zahl mit `berechenbar=True`; Satzzeichen blockierten die Zuordnung.
+- **Nachher:** Der CLV bleibt plausibel, und Satzzeichen stören nicht mehr (Umlaute bleiben erhalten).
+- **Warum:** Datumsangaben als Ganzzahl sind in CRM-Exporten üblich; Nutzer schreiben Fragen mit Fragezeichen.
