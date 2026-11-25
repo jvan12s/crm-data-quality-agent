@@ -36,7 +36,7 @@ Werkzeuge, die das Sprachmodell an den Knoten auswählen darf:
 
 Kleine Sprachmodelle rechnen unzuverlässig. Deshalb berechnet pandas alle Kennzahlen deterministisch; das Modell bekommt nur die fertigen Werte und soll sie in Worte fassen. Danach prüft eine **Zahlenprüfung**, ob jede Zahl im KI-Text durch berechnete Werte oder Daten belegt ist. Nicht belegte Zahlen werden im Report mit ⚠ markiert. Die Toleranz richtet sich nach der Genauigkeit, die der Text selbst zeigt (z. B. gilt „26.900 €“ gegen 26.896,89 als belegt, „28.000 €“ nicht).
 
-Fällt ein Modellaufruf aus (z. B. fehlerhafte Antwort), läuft ein regelbasierter Rückfall und der Report sagt es offen.
+Liefert das Modell bei Prüfung oder Bereinigung eine fehlerhafte Antwort, führen regelbasierte Verfahren alle nötigen Prüfungen und Korrekturen aus. Scheitert der Aufruf für die Zusammenfassung, steht im Report ein deutscher Hinweis („KI-Zusammenfassung nicht verfügbar …“) und alle berechneten Kennzahlen bleiben erhalten. Verbindungsfehler und ein fehlendes Modell werden nicht verschluckt, sondern in der Oberfläche als klare Meldung gezeigt.
 
 ## Quickstart
 
@@ -76,7 +76,7 @@ Die Tests nutzen ein regelbasiertes Fake-LLM und brauchen kein laufendes Ollama.
 Hardware: Intel-Mac (x86_64), 16 GB RAM, reine CPU-Inferenz, Python 3.11, Ollama mit `ministral-3:3b`. Gesamte Pipeline auf den Demo-Daten:
 
 - **Modell bereits geladen:** 131 s und 139 s
-- **Modell kalt** (erster Lauf nach dem Laden bzw. Entladen): 207–216 s
+- **Modell kalt** (Modell noch nicht im Speicher): 207–216 s
 
 Typische Aufteilung (warm):
 
@@ -92,12 +92,12 @@ Tipp: Vor einer Live-Demo einmal durchlaufen lassen, damit das Modell warm ist.
 
 ## Grenzen
 
-- **Kleines Modell:** `ministral-3:3b` erzeugt manchmal fehlerhaftes Tool-Call-JSON. Das wird abgefangen, der regelbasierte Rückfall läuft und der Report weist darauf hin.
+- **Kleines Modell:** `ministral-3:3b` erzeugt manchmal fehlerhaftes Tool-Call-JSON. Das wird abgefangen, bei Prüfung und Bereinigung laufen regelbasierte Verfahren, und der Report weist darauf hin.
 - **Zahlenprüfung prüft nur Zahlen, nicht Schlussfolgerungen:** Im [Beispielreport](docs/beispielreport.md) nennt die Zusammenfassung 12,24 % eine „niedrige Churn Rate“ der Basis-Kunden. 12,24 % ist aber die Aktive-Kunden-Quote. Die Zahl existiert, die Aussage ist falsch, und die Prüfung schlägt nicht an.
-- **Fehlalarme möglich:** Kürzt oder verkürzt das Modell Zahlen ungewöhnlich, kann die Prüfung eine korrekte Zahl markieren.
+- **Fehlalarme möglich:** Schneidet das Modell Zahlen ab oder kürzt sie ungewöhnlich ab (z. B. 23.417 statt 23.418), kann die Zahlenprüfung fälschlich anschlagen.
 - **Fester KPI-Katalog:** 6 KPIs (u. a. Churn Rate, ARPU, CLV, Aktive-Kunden-Quote).
 - **Nur CSV** als Eingabeformat.
-- **Laufzeit auf der CPU:** zwei bis dreieinhalb Minuten pro Lauf (siehe oben).
+- **Laufzeit auf der CPU:** 131–139 s mit geladenem Modell, 207–216 s ohne (siehe oben).
 - **Ausreißer-Plausibilität urteilt das LLM** (mit den Werten); z-Score-Schwelle 3.
 - **Uploads bleiben** in `output/uploads`, bis du sie löschst.
 
@@ -112,6 +112,6 @@ Die ursprüngliche Version (Dezember 2025 bis März 2026) war ein Lernprojekt zu
 
 Run it with `streamlit run frontend/app.py` or `scripts/run_pipeline.py`. On an Intel Mac with 16 GB RAM (CPU only) a full run takes about 131-139 s with a warm model and 207-216 s with a cold one.
 
-Limitations: the small model sometimes emits malformed tool calls (a rule-based fallback takes over), the number check validates numbers but not conclusions, the KPI catalog is fixed (6 KPIs), CSV only, CPU runtime. The original version (Dec 2025 - Mar 2026) was a learning project; the November 2026 revision was done with AI assistance (Claude), is documented change by change in `docs/AENDERUNGSPROTOKOLL.md` and was reviewed by the author.
+Limitations: the small model sometimes emits malformed tool calls (rule-based procedures take over in the check and cleaning steps; if the summary call fails, the report says so and keeps all computed KPIs), the number check validates numbers but not conclusions, the KPI catalog is fixed (6 KPIs), CSV only, CPU runtime. The original version (Dec 2025 - Mar 2026) was a learning project; the November 2026 revision was done with AI assistance (Claude), is documented change by change in `docs/AENDERUNGSPROTOKOLL.md` and was reviewed by the author.
 
 </details>
