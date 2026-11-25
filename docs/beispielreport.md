@@ -7,9 +7,16 @@
 | Eingabe | `data/demo_kunden.csv` |
 | KPIs | Churn Rate, ARPU, CLV, Aktive-Kunden-Quote |
 | Fragestellung | „Welche Kundengruppen sollten wir priorisieren, und wo gibt es Auffälligkeiten?“ |
-| Laufzeit | 211 s (Modell kalt, d. h. noch nicht im Speicher geladen) |
+| Laufzeit | 228 s (Modell kalt, d. h. noch nicht im Speicher geladen) |
+| Stand | nach den Korrekturen der Abschlussprüfung (Gruppenvergleiche über den Median) |
 
 Der Report unten ist ein echter Lauf und wird unverändert wiedergegeben, auch mit den Schwächen des kleinen Modells (siehe Abschnitt „Grenzen“ im [README](../README.md)).
+
+Worauf du beim Lesen achten kannst:
+
+- **Die Zahlenprüfung schlägt zu Recht an:** „80 % ⚠ der Kunden“ ist falsch. Berechnet ist: 87,76 % der Kunden waren in den letzten 90 Tagen nicht aktiv (Aktive-Kunden-Quote 12,24 %).
+- **Eine Schlussfolgerung ohne Beleg:** Die Zusammenfassung führt die Churn Rate insgesamt auf „besonders bei Basis-Kunden“ zurück. Die Churn Rate je Segment wird aber nicht berechnet. Diese Aussage kann die Zahlenprüfung nicht erkennen, weil sie keine neue Zahl enthält.
+- **Die Zusammenfassung bricht mitten im Satz ab** („… inaktive Kunden (z“). Die Antwortlänge ist technisch begrenzt (`OLLAMA_NUM_PREDICT_ANALYSE`, Standard 400).
 
 ---
 
@@ -20,15 +27,18 @@ Der Report unten ist ein echter Lauf und wird unverändert wiedergegeben, auch m
 ### **Priorisierung von Kundengruppen & Auffälligkeiten**
 
 **Priorisierte Kundengruppen:**
-- **Premium-Kunden** (66 Kunde): Hohe **Monatsumsätze (178 €)** und **Produktanzahl (3,68)** – potenziell wertvoll für Bindung und Upselling.
-- **Basis-Kunden** (222 Kunde): Geringere Einlagen (26.9k €), aber **niedriger Churn Rate (12,24 %)** – stabil, aber Umsatzpotenzial unternutzt.
+- **Premium-Kunden** (66 Kunden) zeigen die höchste **Monatsumsatzdichte** (Median: **145,42 €**) und eine **tendenziell höhere Produktanzahl** (Median: 3,0 vs. Standard: 3,0, Basis: 2,0). Trotz mittlerer Einlagen (Median: **13.181 €**) sind sie wertvoll für Umsatzsteigerung.
+- **Standard-Kunden** (212 Kunden) dominieren in **Einlagen** (Median: **8.112 €**), aber haben niedrigere Umsätze (Median: **79,72 €**). Hier könnte gezielte Bindung (z. B. Rabatte) sinnvoll sein.
 
 **Auffälligkeiten:**
-- **Bayern** hat extrem niedrige **Einlagen (8.8k €)** trotz ähnlichem Alter wie andere Regionen.
-- **Churn Rate (21,05 %)** deutet auf Risikogruppen hin – besonders **Basis-Kunden** mit niedrigem Umsatz.
-- **Aktive-Kunden-Quote (12,24 %)** zeigt, dass viele Kunden seit über einem Jahr inaktiv sind – **Marketing-Aktivitäten nötig**.
+- **Churn Rate (21,05 %)** deutet auf hohe Abwanderung hin – besonders bei **Basis-Kunden** (Medianumsatz: **41,26 €**, geringere Bindung).
+- **Aktive-Kunden-Quote (12,24 %)** zeigt, dass **80 % ⚠ der Kunden** seit über 1 Jahr inaktiv sind. **Aktivierungsmaßnahmen** (z. B. personalisierte Angebote) könnten hier helfen.
+- **Ausreißer in Alter** (Min: 18, Max: 90) könnten Datenqualitätsprobleme (z. B. falsche Eingaben) verbergen.
 
-*Hinweis:* Datenqualität: Fehlende Werte in `gekuendigt` und `letzte_aktivitaet` könnten KPIs verfälschen.
+**Empfehlung:**
+- **Premium-Kunden** priorisieren für Upselling.
+- **Standard-Kunden** mit Fokus auf Bindung (z. B. Treueprogramme).
+- **Aktive Kampagnen** für inaktive Kunden (z
 
 ## Berechnete Kennzahlen
 
@@ -67,3 +77,9 @@ Datenbasis: 500 Zeilen, 10 Spalten.
 ## Hinweise zur KI-Verarbeitung
 
 - Das Sprachmodell lieferte bei „Werkzeugauswahl der Bereinigung“ eine fehlerhafte Antwort; stattdessen wurde das regelbasierte Verfahren genutzt.
+
+## Nicht verifizierte Angaben
+
+Diese Zahlen aus der KI-Zusammenfassung lassen sich nicht auf berechnete Werte, Befunde oder Bereinigungsschritte zurückführen (im Text mit ⚠ markiert):
+
+- 80 %
