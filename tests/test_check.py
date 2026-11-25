@@ -40,7 +40,7 @@ def test_fallback_ohne_toolcalls(fake_llm):
     out = check(_state(DEMO))
     assert out["quality"] == "low"
     text = " ".join(out["issues"])
-    assert "Missing" in text
+    assert "Fehlende Werte in " in text
     assert "kundensegment" in text
     assert "8 exakte Duplikate" in text
 
@@ -53,18 +53,19 @@ def test_falscher_pfad_wird_ueberschrieben(fake_llm):
     )
     fake_llm([("expert Data Analyst", call)])
     out = check(_state(DEMO))
-    assert any("Missing" in i for i in out["issues"])
+    assert any(i.startswith("Fehlende Werte in ") for i in out["issues"])
 
 
 def test_outlier_problematisch(fake_llm):
-    fake_llm([(SELECT, '["alter"]'), (JUDGE, "problematisch")])
+    fake_llm([(SELECT, '["alter"]'), (JUDGE, '["alter"]')])
     res = detect_outliers(DEMO)
     assert res["outlier_columns"] == ["alter"]
     assert res["quality"] == "low"
+    assert res["issues"] == ["Unplausible Ausreißer in Spalten: alter"]
 
 
 def test_outlier_plausibel(fake_llm):
-    fake_llm([(SELECT, '["alter"]'), (JUDGE, "plausibel")])
+    fake_llm([(SELECT, '["alter"]'), (JUDGE, "[]")])
     res = detect_outliers(DEMO)
     assert res["outlier_columns"] == []
     assert res["quality"] == "high"
