@@ -126,3 +126,61 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Jeder Test und jeder Aufruf musste alle Felder setzen; die Typen stimmten nicht.
 - **Nachher:** `DataReportState(raw_data=pfad)` genügt, die Optional-Typen sind korrekt.
 - **Warum:** Einfachere Nutzung und Tests, ehrlichere Typen.
+
+## Task 4 – Bereinigung
+
+### Feste Reihenfolge mit Fallback
+- **Was:** `fix()` sammelt die Tool-Aufrufe des LLM nur und führt die Fixes in `FIX_ORDER` aus (Duplikate, Schreibweisen, Ausreißer, fehlende Werte); jedes durch die Daten nötige Tool läuft auch dann, wenn das LLM es nicht gewählt hat.
+- **Vorher:** Die Tools liefen in der Reihenfolge, die das LLM ausgab, und nur, wenn es sie aufrief.
+- **Problem:** Ein kleines lokales Modell wählt unzuverlässig; fehlende Werte vor Ausreißern zu behandeln hätte die als fehlend markierten Ausreißer nicht mehr erfasst.
+- **Nachher:** Ob ein Fix nötig ist, prüft der Code selbst auf der Arbeitskopie (Duplikate, Schreibweisen, fehlende Werte, `outlier_columns`); erfundene Toolnamen werden ignoriert, Pfad und Spalten überschreibt der Knoten immer.
+- **Warum:** Das Ergebnis ist reproduzierbar und hängt nicht von der Tagesform des Modells ab.
+
+### Typumwandlung (`coerce_types`)
+- **Was:** `coerce_types` kennt die Zieltypen `Int64`, `float64`, `string`, `boolean` und `datetime` und gibt Protokollzeilen zurück.
+- **Vorher:** Der Rückgabewert war ein Dict mit dem Text "types coerced", der Typ `Int64` wurde gar nicht behandelt, der Prompt kannte `datetime` nicht.
+- **Problem:** Eine Umwandlung mit `errors="coerce"` macht unlesbare Werte stillschweigend zu fehlenden Werten.
+- **Nachher:** Würde eine Umwandlung vorhandene Werte vernichten, wird sie übersprungen und im Protokoll vermerkt; `datetime` ist im Prompt erlaubt.
+- **Warum:** Eine falsche LLM-Typangabe darf keine Daten zerstören.
+
+### Ausreißer als fehlend markieren statt löschen
+- **Was:** `fix_outliers` setzt Werte mit |z| > 3 in den von der Prüfung gemeldeten Spalten auf fehlend.
+- **Vorher:** Es wurden alle Zeilen mit IQR-Ausreißern in jeder numerischen Spalte gelöscht.
+- **Problem:** Zeilen gingen unbemerkt verloren, auch plausible Extremwerte wie hohe Einlagen; Kappen auf die IQR-Grenze hätte aus "Alter 230" ein erfundenes "Alter 80" gemacht.
+- **Nachher:** Keine Zeile wird gelöscht und nichts gekappt; der unplausible Wert wird als fehlend markiert und danach wie jeder andere fehlende Wert behandelt.
+- **Warum:** Ein fehlender Wert ist ehrlich, ein erfundener nicht; die Kundenzeile mit ihren übrigen Angaben bleibt erhalten.
+
+### Ausgabepfad und Rückgabewert
+- **Was:** `fix()` schreibt nach `OUTPUT_DIR/<name>_bereinigt.csv` (UTF-8, gleicher Separator wie die Rohdatei, ohne Index) und gibt `processed_data`, `performed_action` und das neue Profil zurück.
+- **Vorher:** Fester Pfad `Test_daten/`, und `state.processed_data` wurde direkt verändert.
+- **Problem:** Der Ordner existierte nicht, der Pfad kam im Ergebnis nicht an, und der Zustand wurde als Nebenwirkung verändert.
+- **Nachher:** Der Ordner wird bei Bedarf angelegt und zur Laufzeit aus der Konfiguration gelesen; der State bleibt unverändert.
+- **Warum:** Die Rohdatei bleibt unangetastet und der nächste Knoten bekommt den Pfad über den State.
+
+### Geschützte Spalten
+- **Was:** `is_protected_column` schützt ID-, Ziel-/Flag- (z. B. `gekuendigt`) und Datumsspalten; `fix_missing_values` löscht oder imputiert sie nie, auch nicht über der Schwelle.
+- **Vorher:** Eine fast leere Spalte wurde gelöscht, fehlende Werte wurden überall mit Median/Modus gefüllt.
+- **Problem:** Ein erfundenes Kündigungs-Flag oder Datum verfälscht genau die Kennzahlen, die später berechnet werden.
+- **Nachher:** Fehlende Werte dort bleiben stehen und das Protokoll sagt "bewusst nicht ersetzt (geschützte Spalte)"; der Docstring-Default der Schwelle stimmt jetzt mit 0.7 überein.
+- **Warum:** Bei Zielgrößen ist "unbekannt" die richtige Information.
+
+### Duplikate und Schreibweisen
+- **Was:** Neue Tools `fix_duplicates` und `fix_inconsistent_categories`; bei Schreibweisen gewinnt die häufigste Variante (nach `strip()`).
+- **Vorher:** Beide Befunde aus der Prüfung wurden nie behoben.
+- **Problem:** "premium", "Premium" und "Basis " würden in Auswertungen als getrennte Segmente gezählt.
+- **Nachher:** Das Protokoll nennt jede Änderung, z. B. `'premium' → 'Premium' (12 Zeilen)`; Varianten stehen in Anführungszeichen, sodass ein Leerzeichen am Ende sichtbar ist (auch im Befundtext der Prüfung).
+- **Warum:** Gleiche Dinge müssen gleich geschrieben sein, und jede Änderung soll nachvollziehbar sein.
+
+### cp1252-Dateien
+- **Was:** Neue Funktion `read_csv_with_sep` gibt DataFrame und Separator zusammen zurück.
+- **Vorher:** `detect_delimiter` wurde ein zweites Mal mit UTF-8 aufgerufen, nur um den Ausgabe-Separator zu bestimmen.
+- **Problem:** Bei einer Datei in cp1252 mit Umlauten bricht das mit `UnicodeDecodeError` ab.
+- **Nachher:** Der beim Lesen erkannte Separator wird wiederverwendet; auch cp1252-Eingaben laufen durch.
+- **Warum:** Deutsche Excel-Exporte sind oft cp1252.
+
+### Entfallener zweiter LLM-Aufruf und `fix_NaN_values`
+- **Was:** Der zweite Aufruf `final_msg` und das Tool `fix_NaN_values` sind entfernt.
+- **Vorher:** Nach den Tools wurde das LLM ein zweites Mal gefragt, die Antwort wurde nie benutzt; `fix_NaN_values` tat nichts, meldete aber "fix_missing_values" als erledigt.
+- **Problem:** Unnötige Rechenzeit und ein Protokoll, das eine nicht stattgefundene Aktion behauptet.
+- **Nachher:** Ein LLM-Aufruf je Knoten; das Protokoll enthält nur Aktionen, die wirklich Daten geändert haben.
+- **Warum:** Weniger Aufrufe bei lokalem Modell und ein ehrliches Protokoll.
