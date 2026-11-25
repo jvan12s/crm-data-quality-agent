@@ -17,14 +17,19 @@ _DATE = re.compile(r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b")
 _NUMBER = re.compile(
     r"(?<!\w)(?<!\d[.,])"
     r"(?P<num>"
-    r"\d{1,3}(?:\.\d{3})+,\d+"      # 1.234,5   (deutsch)
+    r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d])(?:[.,]\d+)?"  # 50 000 (Leerzeichen als Tausendertrenner)
+    r"|\d{1,3}(?:\.\d{3})+,\d+"      # 1.234,5   (deutsch)
     r"|\d{1,3}(?:,\d{3})+\.\d+"     # 1,234.5   (englisch)
     r"|\d{1,3}(?:\.\d{3}){2,}"      # 1.234.567 (deutsch)
     r"|\d{1,3}(?:,\d{3}){2,}"       # 1,234,567 (englisch)
     r"|\d+(?:[.,]\d+)?"             # 1234, 12,5, 0.42, 1.234 (mehrdeutig)
     r")"
+    r"(?P<suf>[ \u00a0\u202f]?(?:Tsd\.?|Mio\.?|k)(?![A-Za-z]))?"  # 26.9k, 26,9 Tsd., 1,2 Mio.
     r"(?P<pct>\s?%)?"
 )
+
+
+_SUFFIX_FACTOR = {"k": 1_000, "tsd": 1_000, "mio": 1_000_000}
 
 
 def _values(num: str) -> tuple[float, list[float]]:
@@ -62,10 +67,12 @@ def _scan(text: str) -> list[dict]:
         start, end = m.span()
         if any(s <= start < e for s, e in dates):
             continue
-        num = m.group("num")
+        num = re.sub(r"[ \u00a0\u202f]", "", m.group("num"))
+        factor = _SUFFIX_FACTOR[m.group("suf").strip().rstrip(".").lower()] if m.group("suf") else 1
         value, alternatives = _values(num)
-        found.append({"start": start, "end": end, "raw": m.group(0).replace("\u00a0", " "),
-                      "num": num, "value": value, "alternatives": alternatives})
+        found.append({"start": start, "end": end, "raw": re.sub(r"[\u00a0\u202f]", " ", m.group(0)),
+                      "num": num, "factor": factor, "base": value, "base_alternatives": alternatives,
+                      "value": value * factor, "alternatives": [a * factor for a in alternatives]})
     return found
 
 
@@ -128,19 +135,30 @@ def _ignored(n: dict) -> bool:
     return 0 <= value <= 10 or 1900 <= value <= 2100
 
 
-def _rounds_to(value: float, decimals: int, allowed: float) -> bool:
-    """Der Text zeigt `allowed`, gerundet auf die Nachkommastellen der Schreibweise."""
-    return abs(abs(value) - abs(allowed)) <= 0.5 * 10 ** -decimals + 1e-9
+def _tolerance(base: float, decimals: int, factor: int) -> float:
+    """Halbe gezeigte Genauigkeit: Nachkommastellen (mit Mengenfaktor) bzw. Endnullen großer ganzer Zahlen."""
+    tol = 0.5 * 10 ** -decimals * factor
+    if factor == 1 and base == int(base) and abs(base) >= 1000:
+        digits = str(int(abs(base)))
+        zeros = len(digits) - len(digits.rstrip("0"))
+        if zeros >= 1:
+            tol = max(tol, 0.5 * 10 ** zeros)
+    return tol
 
 
-def _verified(value: float, decimals: int, percent_in_text: bool, kpi_values, other) -> bool:
+def _rounds_to(value: float, tol: float, allowed: float) -> bool:
+    """Der Text zeigt `allowed`, gerundet auf die gezeigte Genauigkeit (Toleranz `tol`)."""
+    return abs(abs(value) - abs(allowed)) <= tol + 1e-9
+
+
+def _verified(value: float, tol: float, percent_in_text: bool, kpi_values, other) -> bool:
     for k in kpi_values:
         for a in _variants(k, percent_in_text):
-            if abs(abs(value) - abs(a)) <= 0.01 * abs(a) or _rounds_to(value, decimals, a):
+            if abs(abs(value) - abs(a)) <= 0.01 * abs(a) or _rounds_to(value, tol, a):
                 return True
     for o in other:
         for a in _variants(o, percent_in_text):
-            if _rounds_to(value, decimals, a):
+            if _rounds_to(value, tol, a):
                 return True
     return False
 
@@ -152,8 +170,9 @@ def _unverified(text, kpi_results, performed_action, issues) -> list[dict]:
         if _ignored(n):
             continue
         percent = "%" in n["raw"]
-        candidates = [n["value"]] + n["alternatives"]
-        if not any(_verified(v, _decimals(n["num"], v), percent, kpi_values, other) for v in candidates):
+        candidates = list(zip([n["base"]] + n["base_alternatives"], [n["value"]] + n["alternatives"]))
+        if not any(_verified(v, _tolerance(b, _decimals(n["num"], b), n["factor"]), percent, kpi_values, other)
+                   for b, v in candidates):
             out.append(n)
     return out
 
