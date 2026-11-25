@@ -242,3 +242,33 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Absurde Zahl mit `berechenbar=True`; Satzzeichen blockierten die Zuordnung.
 - **Nachher:** Der CLV bleibt plausibel, und Satzzeichen stören nicht mehr (Umlaute bleiben erhalten).
 - **Warum:** Datumsangaben als Ganzzahl sind in CRM-Exporten üblich; Nutzer schreiben Fragen mit Fragezeichen.
+
+## Task 6 – Analyse und Report
+
+### Report-Knoten liefert einen echten Report
+- **Was:** `report` baut mit `backend/report_builder.py` einen festen Markdown-Report: Titel, KI-Zusammenfassung, Tabelle der berechneten Kennzahlen (KPI | Wert | Einheit | Basis n | Formel), nicht berechenbare KPIs mit Grund, Befunde, Bereinigungsschritte und nicht verifizierte Angaben.
+- **Vorher:** `report` gab `None` zurück; der einzige "Report" war der freie LLM-Text aus `analysis`.
+- **Problem:** Am Ende der Pipeline stand kein Ergebnis, und alle Zahlen hingen am Modell.
+- **Nachher:** Tabelle, Befunde und Bereinigung kommen direkt aus dem State; nur die Zusammenfassung stammt vom LLM. Der Report entsteht auch ohne KPI-Ergebnisse oder ohne LLM-Text.
+- **Warum:** Zahlen, die direkt aus dem Code kommen, sind immer richtig; das LLM wird nur noch für den Fließtext gebraucht.
+
+### Analyse nur auf berechneten Zahlen
+- **Was:** `analysis` schickt dem LLM die Fragestellung, `kpi_results` als JSON, die Befunde und die Bereinigungsschritte; der Prompt ist jetzt deutsch und verlangt, nur Zahlen aus dem Input zu nutzen und nicht berechenbare KPIs mit Grund zu nennen. Das Ergebnis steht im neuen State-Feld `analysis_text`, Code-Fences am Anfang und Ende werden entfernt.
+- **Vorher:** Der Prompt enthielt Schema, Zusammenfassung und Profil der Rohdaten (in der aktuellen Pipeline leer) und ließ das Modell selbst rechnen; die Antwort landete in `report`.
+- **Problem:** Ein kleines Modell rechnet unzuverlässig und erfindet dann Zahlen, die plausibel aussehen.
+- **Nachher:** Das Modell beschreibt und gewichtet nur noch Zahlen, die der KPI-Knoten exakt berechnet hat.
+- **Warum:** Rechnen ist Aufgabe des Codes, Formulieren die des Modells.
+
+### Zahlenprüfung: markieren statt löschen
+- **Was:** Jede Zahl der Zusammenfassung wird mit allen Zahlen aus `kpi_results`, Befunden und Bereinigungsschritten verglichen (auch ×100 und ÷100, Toleranz 1 % oder Rundung); nicht belegte Zahlen bekommen ein ` ⚠` und stehen im Abschnitt "Nicht verifizierte Angaben". Ganze Zahlen 0–10, Jahreszahlen und Datumsangaben werden nicht geprüft.
+- **Vorher:** Ob eine Zahl im Text stimmt, war nicht zu erkennen.
+- **Problem:** Auch mit gutem Prompt erfindet ein 3B-Modell gelegentlich Zahlen.
+- **Nachher:** Erfundene Zahlen bleiben im Text stehen, sind aber markiert; die Liste steht auch im State (`unverified_numbers`) und in der Konsole. Die Prüfung ist bewusst großzügig: Eine Zahl, die zufällig nahe an einem berechneten Wert liegt, gilt als belegt, also bedeutet "nicht markiert" nur "nicht offensichtlich erfunden".
+- **Warum:** Löschen würde Sätze zerstören und den Fehler verstecken, ein neuer LLM-Lauf würde die Laufzeit verdoppeln, ohne Erfolg zu garantieren. Markieren macht das Problem sichtbar und kostet keine Zeit.
+
+### Skript `scripts/run_pipeline.py`
+- **Was:** `python scripts/run_pipeline.py <csv> --kpi "Churn Rate, ARPU" --frage "…"` lässt den Graph laufen, druckt die Dauer je Knoten und die Gesamtdauer, schreibt `OUTPUT_DIR/report.md` und listet nicht verifizierte Zahlen.
+- **Vorher:** Es gab keinen Weg, die ganze Pipeline von der Kommandozeile zu starten.
+- **Problem:** Laufzeit und Ergebnis mit dem echten Modell ließen sich nicht reproduzierbar messen.
+- **Nachher:** Ein Befehl für einen kompletten Lauf; die Zeiten zeigen, welcher Knoten wie lange braucht.
+- **Warum:** Lokale kleine Modelle sind langsam, daher braucht es Messwerte, um gezielt zu sparen.

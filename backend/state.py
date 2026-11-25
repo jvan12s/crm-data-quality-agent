@@ -28,6 +28,8 @@ class DataReportState(BaseModel):
     raw_data: Any = None       # z. B. DataFrame oder Pfad
     processed_data: Any = None
     report: str | None = None
+    analysis_text: Optional[str] = None
+    unverified_numbers: List[str] = []
     issues: List[str] = []
     outlier_columns: List[str] = []
     performed_action: List[str] = []
