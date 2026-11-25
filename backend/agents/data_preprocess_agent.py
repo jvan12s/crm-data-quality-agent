@@ -37,10 +37,24 @@ def _to_boolean(series: pd.Series) -> pd.Series:
     return mapped.astype("boolean")
 
 
+def _type_family(dtype) -> str:
+    """Gröbere Typfamilie; int64 -> Int64, float64 -> float64 und Text -> string sind keine Änderung."""
+    if pd.api.types.is_bool_dtype(dtype):
+        return "boolean"
+    if pd.api.types.is_datetime64_any_dtype(dtype):
+        return "datetime"
+    if pd.api.types.is_integer_dtype(dtype):
+        return "int"
+    if pd.api.types.is_float_dtype(dtype):
+        return "float"
+    return "string"
+
+
 def coerce_types(processed_data: str, inferred: Dict[str, str]) -> list[str]:
     """
     Wandelt Spalten in die vom LLM vorgeschlagenen Zieltypen um
-    (Int64, float64, string, boolean, datetime). Gibt Protokollzeilen zurück.
+    (Int64, float64, string, boolean, datetime). Gibt Protokollzeilen zurück,
+    aber nur für tatsächliche Änderungen (int64 -> Int64 u. Ä. bleibt unprotokolliert).
     Eine Umwandlung, die vorhandene Werte zerstören würde, wird übersprungen.
     """
     df, sep = read_csv_with_sep(processed_data)
@@ -73,8 +87,10 @@ def coerce_types(processed_data: str, inferred: Dict[str, str]) -> list[str]:
         if new.notna().sum() < before:
             log.append(f"Umwandlung von '{col}' in {t} übersprungen (Werte wären verloren gegangen)")
             continue
+        changed = _type_family(df[col].dtype) != _type_family(new.dtype)
         df[col] = new
-        log.append(f"Spalte '{col}' in Typ {t} umgewandelt")
+        if changed:
+            log.append(f"Spalte '{col}' in Typ {t} umgewandelt")
     _write(df, processed_data, sep)
     return log
 
@@ -256,7 +272,7 @@ def fix_missing_values(processed_data: str,
     if cols_to_drop:
         df = df.drop(columns=cols_to_drop)
         issues.append(
-            f"Dropped columns with > {col_threshold:.0%} missing values: "
+            f"Spalten mit mehr als {col_threshold:.0%} fehlenden Werten entfernt: "
             + ", ".join(cols_to_drop)
         )
         for col in cols_to_drop:
@@ -285,13 +301,13 @@ def fix_missing_values(processed_data: str,
                 # Fallback, wenn keine Mode bestimmbar ist
                 df[col] = df[col].fillna("Unknown")
                 log.append(f"{n} fehlende Werte in '{col}' mit 'Unknown' ersetzt")
-            issues.append(f"Imputed missing values in column '{col}' with mode/Unknown.")
+            issues.append(f"Fehlende Werte in Spalte '{col}' mit dem häufigsten Wert bzw. 'Unknown' ersetzt.")
     
     _write(df, processed_data, sep)
     return {
         "quality_result": True,
         "quality": "high",
-        "issues": issues or ["Missing values imputed successfully."],
+        "issues": issues or ["Fehlende Werte wurden erfolgreich ersetzt."],
         "processed_data": processed_data,
         "performed_action": log,
     }

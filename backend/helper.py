@@ -1,6 +1,7 @@
 import ast
 import csv
 import json
+import re
 
 import pandas as pd
 from langchain_core.messages import HumanMessage
@@ -171,36 +172,79 @@ Beispiel: ["account_balance", "product_count"]
     return [c for c in selected if c in num_cols]
 
 
-def llm_judge_outliers(model, column_name: str) -> bool:
-    """
-    True => diese Ausreißer sind problematisch (also „echte“ Ausreißer)
-    False => ungewöhnlich, aber plausibel (z.B. hoher Kontostand)
-    """
-  
+def _fmt(value) -> str:
+    """Zahl für den Prompt: ganzzahlige Werte ohne Nachkommastelle und ohne Exponent (2500000)."""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if f == int(f):
+        return str(int(f))
+    return f"{f:.4f}".rstrip("0").rstrip(".")
 
+
+def _parse_name_list(text: str) -> list | None:
+    """Liest eine Liste aus der Modellantwort (reines JSON, Code-Fence oder Liste im Fließtext)."""
+    raw = (text or "").strip()
+    match = re.search(r"\[.*?\]", raw, flags=re.DOTALL)
+    if not match:
+        return None
+    for parser in (json.loads, ast.literal_eval):
+        try:
+            parsed = parser(match.group(0))
+        except (ValueError, SyntaxError):
+            continue
+        if isinstance(parsed, list):
+            return parsed
+    return None
+
+
+def llm_judge_outliers(model, candidates: dict[str, dict]) -> list[str]:
+    """
+    Beurteilt alle Kandidatenspalten in EINEM LLM-Aufruf anhand ihrer Werte.
+    candidates: Spalte -> {"anzahl", "median", "p05", "p95", "min", "max", "auffaellige_werte"}.
+    Gibt die Spalten zurück, deren Ausreißer problematisch sind (Tippfehler, unmöglich).
+    Plausible Extremwerte, eine unlesbare oder fehlende Antwort => Spalte bleibt unbeanstandet.
+    """
+    if not candidates:
+        return []
+
+    blocks = []
+    for col, c in candidates.items():
+        auffaellig = ", ".join(_fmt(v) for v in c.get("auffaellige_werte", []))
+        blocks.append(
+            f"- Spalte \"{col}\": {c.get('anzahl')} Werte, Median {_fmt(c.get('median'))}, "
+            f"5.-Perzentil {_fmt(c.get('p05'))}, 95.-Perzentil {_fmt(c.get('p95'))}, "
+            f"Minimum {_fmt(c.get('min'))}, Maximum {_fmt(c.get('max'))}, "
+            f"auffällige Werte (|z| > 3): {auffaellig}"
+        )
     prompt = f"""
 Du bist ein Datenqualitäts-Experte.
 
-Eine numerische Spalte hat statistische Ausreißer (per Z-Score) ergeben.
+Bei den folgenden numerischen Spalten hat ein Z-Score-Test auffällige Werte gefunden.
+Unten stehen je Spalte die Kennzahlen und die auffälligen Werte.
 
-Spaltenname: {column_name}
-Beispiel-Ausreißerwerte: Spalte "age" > 200 = problematisch (Menschen werden nicht so alt)
+{chr(10).join(blocks)}
 
-Beurteile, ob diese Werte aus fachlicher Sicht wirklich problematisch sind
-(z.B. Tippfehler, physikalisch unmöglich, völlig unplausibel)
-oder ob sie einfach extreme, aber plausible Werte sind.
+Entscheide für jede Spalte, ob die auffälligen Werte problematisch oder plausibel sind:
+- problematisch = fachlich oder physikalisch unmöglich oder ein offensichtlicher Tippfehler
+  (z. B. Alter 230, negative Anzahl).
+- plausibel = selten, aber möglich (z. B. sehr hohe Einlagen eines Vermögenskunden, viele Produkte).
+Im Zweifel plausibel.
 
-Beispiele:
-- 'age' mit Werten 150, 200 => problematisch (Menschen werden nicht so alt).
-- 'account_balance' mit 1_000_000 => plausibler Extremfall, nicht automatisch fehlerhaft.
-
-Antwortformat NUR als 'problematisch' oder 'plausibel'.
+Antworte NUR mit einer JSON-Liste der Spaltennamen, deren Werte problematisch sind,
+z. B. ["alter"]. Sind alle Werte plausibel, antworte mit [].
 """
 
-    resp = safe_invoke(model, [HumanMessage(content=prompt)], context=f"Ausreißer-Bewertung für Spalte {column_name}")
+    resp = safe_invoke(model, [HumanMessage(content=prompt)], context="Bewertung der Ausreißer")
     if resp is None:
-        return False  # wie bei unklarer Antwort: als plausibel behandeln
-    text = (resp.content or "").lower()
-    return "problematisch" in text
-
-
+        return []  # im Zweifel behalten (Hinweis liegt bereits im Sammler)
+    content = resp.content if isinstance(resp.content, str) else str(resp.content)
+    parsed = _parse_name_list(content)
+    if parsed is None:
+        _LLM_WARNINGS.append(
+            "Das Sprachmodell lieferte bei „Bewertung der Ausreißer“ eine nicht lesbare Antwort; "
+            "alle Ausreißer wurden als plausibel behandelt."
+        )
+        return []
+    return [col for col in candidates if col in parsed]

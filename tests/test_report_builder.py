@@ -39,7 +39,7 @@ def test_beleg_aus_bereinigung_und_befunden():
     kr = _kpi_results()
     text = "Es wurden 37 Duplikate entfernt, 60 % Grenze."
     assert find_unverified_numbers(text, kr, ["37 exakte Duplikate entfernt"],
-                                   issues=["Dropped columns with > 60% missing values"]) == []
+                                   issues=["Spalten mit mehr als 60% fehlenden Werten entfernt: x"]) == []
 
 
 def test_erfundene_zahl():

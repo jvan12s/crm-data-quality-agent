@@ -287,3 +287,35 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Im ersten echten Lauf mit dem lokalen Modell brach der Knoten `preprocess` nach 185 s ab (`invalid character ',' after object key`): Das Modell hatte kaputtes Tool-Call-JSON erzeugt, und die ganze Pipeline war verloren.
 - **Nachher:** Die Pipeline läuft durch und liefert einen vollständigen Report, auch wenn jeder LLM-Aufruf scheitert; im Report steht, welcher Schritt regelbasiert ersetzt wurde.
 - **Warum:** Kein erneuter Versuch, weil jeder Aufruf auf der CPU lange dauert und das Modell denselben Fehler wiederholen kann; die deterministische Rückfalllogik liefert das vollständige Ergebnis ohnehin. Verbindungsfehler und ein fehlendes Modell (Status 404) werden bewusst nicht abgefangen: Dort hilft kein Fallback, der Nutzer muss "Ollama nicht erreichbar / Modell fehlt" sehen.
+
+## Task 6c – Verbesserungen nach dem ersten echten Lauf
+
+Anlass: Der erste echte Lauf mit `ministral-3:3b` dauerte 207,6 s (Prüfung 76,2 s, Bereinigung 30,9 s, Analyse 100,5 s). Außerdem sah das Plausibilitätsurteil nur Spaltennamen: Das Modell stufte `einlagen_eur` (2,5 Mio.), `anzahl_produkte` und `umsatz_monat_eur` als problematisch ein, und 23 echte Werte wurden als fehlend markiert und per Median ersetzt.
+
+### A – Ausreißer-Urteil mit Werten, gebündelt
+- **Was:** `llm_judge_outliers(model, candidates)` beurteilt alle Kandidatenspalten in einem einzigen LLM-Aufruf. Je Spalte enthält der Prompt Anzahl Werte, Median, 5.-/95.-Perzentil, Minimum/Maximum und bis zu 5 auffällige Werte (|z| > 3). Die Antwort ist eine JSON-Liste der problematischen Spalten; nur bekannte Spaltennamen zählen.
+- **Vorher:** Ein Aufruf pro Spalte, der nur den Spaltennamen sah und mit „problematisch“/„plausibel“ antwortete.
+- **Problem:** Ohne Werte kann das Modell nicht unterscheiden, ob 2,5 Mio. Einlagen plausibel oder ein Tippfehler sind; mehrere Aufrufe kosten auf der CPU zusätzlich Zeit.
+- **Nachher:** Ein Aufruf mit Werten; „im Zweifel plausibel“. Unlesbare oder fehlende Antwort => keine Spalte problematisch, mit Hinweis im Report (Sammler `llm_warnings`).
+- **Warum:** Das Urteil braucht die Datengrundlage; ein gebündelter Aufruf spart Zeit. Die bisherige Semantik „im Zweifel behalten“ bleibt erhalten. Die Signatur ändert sich (Liste statt Einzelspalte).
+
+### B – Kürzerer KI-Text
+- **Was:** Der Prompt verlangt höchstens 150 Wörter (vorher etwa 250). Zusätzlich begrenzt `analysis` die Antwortlänge technisch über `model.bind(options={"temperature": 0.0, "num_predict": …})`; Obergrenze aus `OLLAMA_NUM_PREDICT_ANALYSE` (Standard 400 Token).
+- **Vorher:** Nur Prompt-Hinweis auf etwa 250 Wörter.
+- **Problem:** Die Analyse war mit 100,5 s der längste Schritt; Erzeugungszeit wächst mit der Textlänge.
+- **Nachher:** Kürzerer Text, harte Obergrenze. Bei Erreichen der Grenze kann der Text mitten im Satz enden.
+- **Warum:** `ChatOllama` erlaubt `num_predict` pro Aufruf über `options`; so bleibt das gemeinsame Modell unverändert und nur die Analyse wird begrenzt. Da `options` die Konstruktor-Optionen ersetzt, wird die Temperatur 0 dort erneut gesetzt.
+
+### C – Typerkennung per pandas
+- **Was:** Neue deterministische Funktion `infer_column_types(df)` (Zieltypen `Int64`, `float64`, `string`, `datetime`; 0/1-Spalten bleiben `Int64`). `check()` nutzt sie standardmäßig; `infer_column_types_with_llm` bleibt erhalten und ist über `TYPE_INFERENCE=llm` (Standard `pandas`) wählbar. `.env.example` ergänzt.
+- **Vorher:** Immer ein LLM-Aufruf für die Typerkennung.
+- **Problem:** Zeitaufwand und Unsicherheit für eine Aufgabe, die sich aus den Daten eindeutig ableiten lässt.
+- **Nachher:** Standardmäßig kein LLM-Aufruf; ISO-Datumsspalten (>= 95 % `YYYY-MM-DD`) werden als `datetime` erkannt.
+- **Warum:** Schneller und reproduzierbar. Hinweis: C ersetzt damit einen LLM-Baustein standardmäßig, erhält ihn aber per Einstellung.
+
+### D – Texte eindeutschen, Protokoll entrauschen
+- **Was:** Befunde auf Deutsch: „Fehlende Werte in <k> Spalten: <spalte> (<n>), …“ und „Unplausible Ausreißer in Spalten: <a>, <b>“; die Hinweise von `fix_missing_values` ebenfalls. `coerce_types` protokolliert nur tatsächliche Änderungen (Typfamilie wechselt, z. B. Text => datetime, float => Int64); int64 => Int64, float64 => float64 und Text => string zählen nicht.
+- **Vorher:** Englische Befundtexte; jede Spalte erzeugte eine Protokollzeile.
+- **Problem:** Gemischtsprachiger Report und viel Rauschen im Bereinigungsprotokoll.
+- **Nachher:** Deutscher Report, Protokoll nur mit echten Änderungen.
+- **Warum:** Lesbarkeit für Fachanwender.

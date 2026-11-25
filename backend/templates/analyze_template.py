@@ -22,7 +22,7 @@ Regeln:
 - Beziehe dich auf die Fragestellung und beantworte sie, soweit es die Kennzahlen erlauben. Wenn die Kennzahlen dafür nicht reichen, sag das.
 - Erwähne wichtige Datenqualitätsbefunde und Bereinigungsschritte nur kurz.
 - Antworte auf Deutsch in Markdown, ohne Code-Fences. Beginne direkt mit einer Überschrift der Form `### ...`.
-- Höchstens etwa 250 Wörter.
+- Höchstens 150 Wörter.
 """
 
 analyze_prompt = ChatPromptTemplate.from_template(Analyze_template)

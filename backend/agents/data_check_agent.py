@@ -1,5 +1,6 @@
 import pandas as pd
 from typing import Dict
+from backend import config
 from backend.state import DataReportState
 from langchain_core.tools import tool
 from backend.models.llm_model import model
@@ -47,6 +48,37 @@ def create_df_profile(csv_path: str) -> Dict:
         "df_summary": summary,
         "df_profile": profile_text,
     }
+
+_ISO_DATE = r"^\d{4}-\d{2}-\d{2}$"
+_DATE_SHARE = 0.95
+
+
+def infer_column_types(df: pd.DataFrame) -> Dict[str, str]:
+    """
+    Bestimmt die Zieltypen deterministisch per pandas (Standard, schnell, ohne LLM):
+    - ganzzahlige Zahlenspalten (auch mit fehlenden Werten, auch 0/1) -> "Int64"
+    - sonstige Zahlen -> "float64"
+    - Textspalten, deren nicht fehlende Werte zu mindestens 95 % ISO-Datum (YYYY-MM-DD) sind -> "datetime"
+    - alles andere -> "string"
+    """
+    types: Dict[str, str] = {}
+    for col in df.columns:
+        series = df[col].dropna()
+        if pd.api.types.is_bool_dtype(df[col]):
+            types[col] = "Int64"
+        elif pd.api.types.is_numeric_dtype(df[col]):
+            integral = bool((series % 1 == 0).all())
+            types[col] = "Int64" if integral else "float64"
+        else:
+            text = series.astype(str).str.strip()
+            is_date = text.str.match(_ISO_DATE)
+            parsed = pd.to_datetime(text.where(is_date), format="%Y-%m-%d", errors="coerce")
+            if len(text) and parsed.notna().mean() >= _DATE_SHARE:
+                types[col] = "datetime"
+            else:
+                types[col] = "string"
+    return types
+
 
 def infer_column_types_with_llm(csv_path, model) -> Dict:
     df = read_csv_auto(csv_path)
@@ -205,7 +237,11 @@ def check(state:DataReportState) -> dict:
     
     check_llm = model.bind_tools(tools_list)
 
-    inferred_types = infer_column_types_with_llm(state.raw_data, llm)
+    # Typerkennung: Standard per pandas; mit TYPE_INFERENCE=llm das Sprachmodell (siehe config)
+    if str(config.TYPE_INFERENCE).strip().lower() == "llm":
+        inferred_types = infer_column_types_with_llm(state.raw_data, llm)
+    else:
+        inferred_types = infer_column_types(read_csv_auto(state.raw_data))
     
     initial_prompt = check_prompt #base_prompt + check_prompt
     messages = [HumanMessage(content= initial_prompt.format(csv_path=state.raw_data, kpi=state.kpi, request=state.request, df_schema = schema, df_summary= summary, df_profile= profile_text))]
@@ -289,9 +325,14 @@ def checking_missing_values(csv_path: str) -> Dict: #Tuple[Dict[str, bool], Dict
     """
     df = read_csv_auto(csv_path)
     missing_values = df.isnull().sum()
-    #print(missing_values)
-    if missing_values.any():
-        return {"quality_result": False, "quality": "low", "issues": ["Missing values found in data."]}
+    missing_values = missing_values[missing_values > 0]
+    if not missing_values.empty:
+        details = ", ".join(f"{col} ({int(n)})" for col, n in missing_values.items())
+        return {
+            "quality_result": False,
+            "quality": "low",
+            "issues": [f"Fehlende Werte in {len(missing_values)} Spalten: {details}"],
+        }
     return {"quality_result": True, "quality": "high"}
 
 @tool
@@ -373,28 +414,40 @@ def detect_outliers(csv_path: str, z_threshold: float = 3.0) -> dict:
 
     z = (num_df[valid_cols] - means[valid_cols]) / stds[valid_cols]
 
-    # 5) Kandidaten-Ausreißer pro Spalte sammeln
-    outliers_per_col: dict[str, list[float]] = {}
+    # 5) Kandidaten-Ausreißer pro Spalte sammeln (inkl. Kennzahlen und auffälligen Werten für das Urteil)
+    candidates: dict[str, dict] = {}
     for col in valid_cols:
         mask = z[col].abs() > z_threshold
         if mask.any():
-            outliers_per_col[col] = num_df.loc[mask, col].tolist()
+            values = num_df[col].dropna()
+            extreme = (
+                num_df.loc[mask, col].drop_duplicates()
+                .sort_values(key=lambda v: (v - means[col]).abs(), ascending=False)
+                .head(5)
+                .tolist()
+            )
+            candidates[col] = {
+                "anzahl": int(values.size),
+                "median": float(values.median()),
+                "p05": float(values.quantile(0.05)),
+                "p95": float(values.quantile(0.95)),
+                "min": float(values.min()),
+                "max": float(values.max()),
+                "auffaellige_werte": extreme,
+            }
 
-    if not outliers_per_col:
+    if not candidates:
         return {"quality_result": True, "quality": "high", "outlier_columns": []}
 
-    # 6) LLM semantisch entscheiden lassen, ob diese Ausreißer wirklich problematisch sind
-    problematic_columns: list[str] = []
-    for col, vals in outliers_per_col.items():
-        if llm_judge_outliers(llm, col):  # llm aus äußerem Scope
-            problematic_columns.append(col)
+    # 6) LLM beurteilt alle Kandidatenspalten gemeinsam in einem Aufruf anhand der Werte
+    problematic_columns = llm_judge_outliers(llm, candidates)  # llm aus äußerem Scope
 
     if problematic_columns:
         return {
             "quality_result": False,
             "quality": "low",
             "issues": [
-                f"Problematic outliers in columns: {', '.join(problematic_columns)}."
+                f"Unplausible Ausreißer in Spalten: {', '.join(problematic_columns)}"
             ],
             "outlier_columns": problematic_columns,
         }

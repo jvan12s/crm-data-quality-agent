@@ -2,6 +2,7 @@ import json
 import re
 
 import pandas as pd
+from backend import config
 from backend.state import DataReportState 
 from langchain_core.tools import tool
 from backend.models.llm_model import model
@@ -46,7 +47,10 @@ def analysis(state:DataReportState) -> dict:
         performed_action=_lines(state.performed_action),
     )
     take_llm_warnings()  # Reste früherer Aufrufe verwerfen
-    response = safe_invoke(model, messages, context="KI-Zusammenfassung")
+    # Antwortlänge technisch begrenzen. `options` ersetzt die Konstruktor-Optionen von ChatOllama
+    # vollständig, daher wird die Temperatur hier erneut gesetzt.
+    limited = model.bind(options={"temperature": 0.0, "num_predict": config.OLLAMA_NUM_PREDICT_ANALYSE})
+    response = safe_invoke(limited, messages, context="KI-Zusammenfassung")
     if response is None:
         return {"analysis_text": AI_UNAVAILABLE_NOTE, "llm_warnings": take_llm_warnings()}
     content = response.content if isinstance(response.content, str) else str(response.content)
