@@ -107,11 +107,16 @@ def generate(n: int = 500, seed: int = 42) -> pd.DataFrame:
     return pd.concat([df, df.iloc[duplikate]], ignore_index=True)
 
 
+def csv_text(df: pd.DataFrame) -> str:
+    """CSV-Text des Datensatzes (Semikolon, ohne Index, LF-Zeilenenden)."""
+    return df.to_csv(sep=";", index=False, lineterminator="\n")
+
+
 def main() -> None:
     ziel = Path(__file__).resolve().parent.parent / "data" / "demo_kunden.csv"
     ziel.parent.mkdir(parents=True, exist_ok=True)
     df = generate()
-    df.to_csv(ziel, sep=";", encoding="utf-8", index=False)
+    ziel.write_bytes(csv_text(df).encode("utf-8"))
     print(f"{len(df)} Zeilen nach {ziel.name} geschrieben.")
 
 

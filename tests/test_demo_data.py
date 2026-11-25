@@ -1,6 +1,11 @@
 """Tests für den Demo-Daten-Generator (exakte Fehlerzahlen)."""
 
-from scripts.generate_demo_data import generate
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+
+from scripts.generate_demo_data import STICHTAG, csv_text, generate
 
 SPALTEN = [
     "kunden_id", "alter", "kundensegment", "bundesland", "einlagen_eur",
@@ -42,3 +47,22 @@ def test_reproduzierbar():
 def test_keine_personendaten():
     df = generate()
     assert not {"name", "email", "telefon", "iban"} & set(df.columns)
+
+
+def test_eingecheckte_csv_entspricht_generator():
+    pfad = Path(__file__).resolve().parent.parent / "data" / "demo_kunden.csv"
+    assert pfad.read_bytes().decode("utf-8") == csv_text(generate())
+
+
+def test_datumsregeln_und_churnrate():
+    df = generate()
+    seit = df["kunde_seit"].dropna()
+    aktiv = df["letzte_aktivitaet"].dropna()
+    for spalte in (seit, aktiv):
+        assert spalte.str.fullmatch(r"\d{4}-\d{2}-\d{2}").all()
+    assert (pd.to_datetime(aktiv).dt.date <= STICHTAG).all()
+    beide = df.dropna(subset=["kunde_seit", "letzte_aktivitaet"])
+    assert (beide["kunde_seit"] < beide["letzte_aktivitaet"]).all()
+    quote = df["gekuendigt"].dropna().astype(int).mean()
+    assert 0.10 <= quote <= 0.25
+    assert isinstance(STICHTAG, date)
