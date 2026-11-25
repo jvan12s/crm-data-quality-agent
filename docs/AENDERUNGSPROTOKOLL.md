@@ -2,6 +2,20 @@
 
 Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach ist hier begründet, jeweils mit Was / Vorher / Problem / Nachher / Warum.
 
+## Inhalt
+
+- Task 1 – Projektgerüst, Konfiguration, Test-Infrastruktur, CI
+- Task 2 – Eigene Demo-Daten
+- Task 3 – Qualitätsprüfung
+- Task 4 – Bereinigung
+- Task 5 – KPI-Knoten
+- Task 6 – Analyse und Report
+- Task 6b – Robustheit gegen fehlerhafte KI-Antworten
+- Task 6c – Verbesserungen nach dem ersten echten Lauf
+- Task 7 – Oberfläche
+- Task 7b – Feinschliff nach dem Live-Test
+- Task 8 – Dokumentation
+
 ## Task 1 – Projektgerüst, Konfiguration, Test-Infrastruktur, CI
 
 ### `__init__.py` umbenannt
@@ -345,3 +359,11 @@ Anlass: echte Fehlalarme im Live-Test mit `ministral-3:3b` (139 s): "26.900 €"
 - **Problem:** Irreführende Anzeige im Live-Test.
 - **Nachher:** Anzeige entspricht dem tatsächlichen Zustand.
 - **Warum:** Die beim Lauf gespeicherten Eingaben werden mit den aktuellen verglichen; kein zusätzlicher Zustand nötig.
+
+## Task 8 – Dokumentation
+
+- **Was:** `README.md` neu geschrieben (Pitch, Architektur als Mermaid-Diagramm, Quickstart, Tests, gemessene Laufzeit, Grenzen, Entstehung, englische Kurzfassung); `docs/beispielreport.md` (echter, unveränderter Lauf mit Kopfangaben), `docs/assets/demo.gif` (Aufnahme der Oberfläche) und ein Inhaltsverzeichnis für dieses Protokoll.
+- **Vorher:** Das README bestand aus einer einzigen Zeile, es gab weder Beispielreport noch Demo-Aufnahme.
+- **Problem:** Ohne Dokumentation ist das Projekt für Außenstehende (z. B. im Portfolio) weder verständlich noch nachvollziehbar, und die Grenzen des kleinen Modells blieben unausgesprochen.
+- **Nachher:** Ein frischer Klon lässt sich nach dem README starten; Laufzeiten stehen mit Hardware-Angabe da, die Grenzen sind offen benannt, auch mit einem echten Fehler aus dem Beispielreport (falsch zugeordnete Kennzahl).
+- **Warum:** Ehrliche Angaben aus echten Läufen sind glaubwürdiger als Werbeversprechen; der Beispielreport bleibt bewusst unredigiert. Die GIF-Datei ist eine vorläufige Aufnahme und wird später unter demselben Pfad ersetzt.

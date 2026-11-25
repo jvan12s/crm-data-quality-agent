@@ -1,1 +1,117 @@
-# Analytics_agent
+# 🧹 CRM Data Quality Agent
+
+Ein lokaler KI-Agent, der eine CRM-Kundendatei (CSV) auf Datenqualität prüft, bereinigt, Kennzahlen berechnet und daraus einen Report mit KI-Zusammenfassung schreibt. Alles läuft auf dem eigenen Rechner (LangGraph + Ollama), es verlassen keine Kundendaten das Gerät.
+
+**Tech:** Python 3.11, LangGraph, LangChain, Ollama (`ministral-3:3b`), pandas, Streamlit, pytest, ruff
+
+![Demo der Streamlit-Oberfläche](docs/assets/demo.gif)
+
+> **Warum lokal?** CRM-Daten sind meist personenbezogen. Ein lokales Modell über Ollama braucht keine Cloud-API, keinen Auftragsverarbeitungsvertrag und keine Anonymisierung vorab. Der Preis ist ein kleineres Modell und eine längere Laufzeit (siehe [Grenzen](#grenzen)).
+
+## Architektur
+
+```mermaid
+flowchart LR
+    A[Check<br/>Datenqualität prüfen] -->|Qualität niedrig| B[preprocess<br/>Daten bereinigen]
+    A -->|Qualität hoch| C[kpi<br/>Kennzahlen berechnen]
+    B --> C
+    C --> D[analysis<br/>Ergebnisse formulieren]
+    D --> E[report<br/>Report zusammenstellen]
+```
+
+Werkzeuge, die das Sprachmodell an den Knoten auswählen darf:
+
+- **`Check`:** `checking_missing_values`, `checking_inconsistent_categories`, `checking_duplicates`, `checking_outliers_semantic`
+- **`preprocess`:** `fix_duplicates`, `fix_inconsistent_categories`, `fix_outliers`, `fix_missing_values` (ausgeführt in dieser festen Reihenfolge)
+
+## Was der Agent macht
+
+- **Datenqualität prüfen (`Check`):** Das Modell wählt per Tool-Calling Prüfwerkzeuge aus. Gesucht werden fehlende Werte, uneinheitliche Schreibweisen, exakte Duplikate und Ausreißer (z-Score-Schwelle 3). Ob ein Ausreißer fachlich unplausibel ist, beurteilt das Modell anhand echter Werte. Ein Router entscheidet danach: niedrige Qualität führt in die Bereinigung, hohe direkt zu den Kennzahlen.
+- **Daten bereinigen (`preprocess`):** Duplikate entfernen, Schreibweisen vereinheitlichen, unplausible Ausreißer als fehlend markieren, fehlende Werte mit dem Median ersetzen. Jede Änderung steht im Report. Geschützte Spalten (z. B. Kündigungs-Flag, letzte Aktivität) werden nie aufgefüllt.
+- **Kennzahlen berechnen (`kpi`):** Rechnet die angefragten KPIs aus einem festen Katalog mit pandas, inklusive Formel und Datenbasis.
+- **Ergebnisse formulieren (`analysis`):** Das Modell schreibt aus den fertigen Zahlen eine kurze Zusammenfassung zur Fragestellung.
+- **Report zusammenstellen (`report`):** Markdown-Report mit Zusammenfassung, Kennzahlen, Befunden, Bereinigungsprotokoll und Hinweisen zur KI-Verarbeitung. Ein fertiges Beispiel liegt in [docs/beispielreport.md](docs/beispielreport.md).
+
+## Erst rechnen, dann formulieren
+
+Kleine Sprachmodelle rechnen unzuverlässig. Deshalb berechnet pandas alle Kennzahlen deterministisch; das Modell bekommt nur die fertigen Werte und soll sie in Worte fassen. Danach prüft eine **Zahlenprüfung**, ob jede Zahl im KI-Text durch berechnete Werte oder Daten belegt ist. Nicht belegte Zahlen werden im Report mit ⚠ markiert. Die Toleranz richtet sich nach der Genauigkeit, die der Text selbst zeigt (z. B. gilt „26.900 €“ gegen 26.896,89 als belegt, „28.000 €“ nicht).
+
+Fällt ein Modellaufruf aus (z. B. fehlerhafte Antwort), läuft ein regelbasierter Rückfall und der Report sagt es offen.
+
+## Quickstart
+
+Voraussetzungen: Python 3.11 und [Ollama](https://ollama.com).
+
+```bash
+ollama pull ministral-3:3b
+python3.11 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/generate_demo_data.py   # optional, die Daten sind schon im Repo
+.venv/bin/streamlit run frontend/app.py
+```
+
+Dort entweder eine eigene CSV hochladen oder „Beispieldaten verwenden“ wählen, Fragestellung und KPIs eintragen und starten. Ohne Oberfläche geht es auch per Kommandozeile:
+
+```bash
+.venv/bin/python scripts/run_pipeline.py data/demo_kunden.csv \
+    --kpi "Churn Rate, ARPU, CLV, Aktive-Kunden-Quote" \
+    --frage "Welche Kundengruppen sollten wir priorisieren, und wo gibt es Auffälligkeiten?"
+```
+
+Der Report landet in `output/report.md`.
+
+**Konfiguration** über Umgebungsvariablen, die du vor dem Start mit `export` setzt (es wird keine `.env` geladen). Alle Variablen und Defaults stehen in [.env.example](.env.example): `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OUTPUT_DIR`, `OLLAMA_NUM_PREDICT_ANALYSE`, `TYPE_INFERENCE`.
+
+## Tests
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+Die Tests nutzen ein regelbasiertes Fake-LLM und brauchen kein laufendes Ollama.
+
+## Gemessene Laufzeit
+
+Hardware: Intel-Mac (x86_64), 16 GB RAM, reine CPU-Inferenz, Python 3.11, Ollama mit `ministral-3:3b`. Gesamte Pipeline auf den Demo-Daten:
+
+- **Modell bereits geladen:** 131 s und 139 s
+- **Modell kalt** (erster Lauf nach dem Laden bzw. Entladen): 207–216 s
+
+Typische Aufteilung (warm):
+
+| Schritt | Dauer |
+|---|---|
+| Datenqualität prüfen | ca. 56–60 s |
+| Daten bereinigen | ca. 25–27 s |
+| Kennzahlen berechnen | < 1 s |
+| Ergebnisse formulieren | ca. 50–70 s |
+| Report zusammenstellen | < 1 s |
+
+Tipp: Vor einer Live-Demo einmal durchlaufen lassen, damit das Modell warm ist.
+
+## Grenzen
+
+- **Kleines Modell:** `ministral-3:3b` erzeugt manchmal fehlerhaftes Tool-Call-JSON. Das wird abgefangen, der regelbasierte Rückfall läuft und der Report weist darauf hin.
+- **Zahlenprüfung prüft nur Zahlen, nicht Schlussfolgerungen:** Im [Beispielreport](docs/beispielreport.md) nennt die Zusammenfassung 12,24 % eine „niedrige Churn Rate“ der Basis-Kunden. 12,24 % ist aber die Aktive-Kunden-Quote. Die Zahl existiert, die Aussage ist falsch, und die Prüfung schlägt nicht an.
+- **Fehlalarme möglich:** Kürzt oder verkürzt das Modell Zahlen ungewöhnlich, kann die Prüfung eine korrekte Zahl markieren.
+- **Fester KPI-Katalog:** 6 KPIs (u. a. Churn Rate, ARPU, CLV, Aktive-Kunden-Quote).
+- **Nur CSV** als Eingabeformat.
+- **Laufzeit auf der CPU:** zwei bis dreieinhalb Minuten pro Lauf (siehe oben).
+- **Ausreißer-Plausibilität urteilt das LLM** (mit den Werten); z-Score-Schwelle 3.
+- **Uploads bleiben** in `output/uploads`, bis du sie löschst.
+
+## Entstehung
+
+Die ursprüngliche Version (Dezember 2025 bis März 2026) war ein Lernprojekt zu LangGraph (StateGraph), Tool-Calling und lokalen LLMs. Sie arbeitete mit externen Testdaten, die nicht veröffentlicht sind; sie wurden durch einen generierten Demo-Datensatz ersetzt. Die Überarbeitung im November 2026 behob Fehler und ergänzte fehlende Bausteine (u. a. Tests, CI, Zahlenprüfung, Oberfläche). Jede Änderung ist in [docs/AENDERUNGSPROTOKOLL.md](docs/AENDERUNGSPROTOKOLL.md) begründet. Die Überarbeitung entstand mit KI-Unterstützung (Claude) und wurde von mir geprüft.
+
+<details>
+<summary>English summary</summary>
+
+**CRM Data Quality Agent** is a local LangGraph agent that checks a CRM customer CSV for data quality problems (missing values, inconsistent categories, duplicates, outliers), cleans it, computes KPIs deterministically with pandas (churn rate, ARPU, CLV, active-customer rate) and writes a Markdown report with an LLM summary. The model (`ministral-3:3b` via Ollama) runs fully on the local machine, so no customer data leaves the device. A number check flags figures in the LLM text that are not backed by the computed values.
+
+Run it with `streamlit run frontend/app.py` or `scripts/run_pipeline.py`. On an Intel Mac with 16 GB RAM (CPU only) a full run takes about 131-139 s with a warm model and 207-216 s with a cold one.
+
+Limitations: the small model sometimes emits malformed tool calls (a rule-based fallback takes over), the number check validates numbers but not conclusions, the KPI catalog is fixed (6 KPIs), CSV only, CPU runtime. The original version (Dec 2025 - Mar 2026) was a learning project; the November 2026 revision was done with AI assistance (Claude), is documented change by change in `docs/AENDERUNGSPROTOKOLL.md` and was reviewed by the author.
+
+</details>
