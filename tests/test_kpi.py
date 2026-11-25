@@ -195,3 +195,17 @@ def test_match_kpi_grenzen():
     assert match_kpi("wie hoch ist die churn rate?").name == "Churn Rate"
     assert match_kpi("Customer Churn Rate").name == "Churn Rate"
     assert match_kpi("quote") is None
+
+
+def test_clv_yyyymmdd_ganzzahl_ist_datum(tmp_path):
+    p = _csv(tmp_path, {"umsatz_monat": [10, 10], "kunde_seit": [20240101, 20230101],
+                        "letzte_aktivitaet": ["2025-01-01", "2025-01-01"]})
+    k = _by_name(compute_kpis(p, ["CLV"]))["CLV"]
+    s = pd.Timestamp("2025-01-01")
+    exp = sum(10 * (s - pd.Timestamp(x)).days / 30.4375 for x in ("2024-01-01", "2023-01-01")) / 2
+    assert k["wert"] == round(exp, 2) and k["wert"] < 1000
+
+
+def test_match_kpi_satzzeichen():
+    assert match_kpi("Was ist der ARPU?").name == "ARPU"
+    assert match_kpi("kündigungsquote?").name == "Churn Rate"

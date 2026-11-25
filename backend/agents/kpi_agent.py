@@ -84,14 +84,35 @@ def _churn(d: KpiDefinition, df: pd.DataFrame) -> dict:
     return _result(d, flags.mean() * 100, len(flags))
 
 
+def _is_numeric(series: pd.Series) -> bool:
+    return pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series)
+
+
+def _start_dates(series: pd.Series) -> pd.Series | None:
+    """Datumswerte der Beginn-Spalte; None, wenn die Spalte Monate (Zahlen) enthält.
+
+    Ganze Zahlen im Bereich 19000101-21001231 gelten als Datum im Format YYYYMMDD.
+    """
+    if not _is_numeric(series):
+        return _dates(series)
+    values = series.dropna()
+    if len(values) and values.between(19000101, 21001231).all():
+        return pd.to_datetime(series.astype("Int64").astype("string"), format="%Y%m%d", errors="coerce")
+    return None
+
+
 def _stichtag(df: pd.DataFrame):
     """R-PF3: Maximum der Aktivitätsspalte, sonst Maximum der Kundenbeginn-Spalte."""
-    for pattern in (PAT_ACTIVITY, PAT_START):
-        col = _find(df, pattern)
-        if col is not None:
-            mx = _dates(df[col]).max()
-            if not pd.isna(mx):
-                return mx
+    col = _find(df, PAT_ACTIVITY)
+    if col is not None:
+        mx = _dates(df[col]).max()
+        if not pd.isna(mx):
+            return mx
+    col = _find(df, PAT_START)
+    if col is not None:
+        parsed = _start_dates(df[col])
+        if parsed is not None and not pd.isna(parsed.max()):
+            return parsed.max()
     return None
 
 
@@ -99,16 +120,15 @@ def _clv(d: KpiDefinition, df: pd.DataFrame) -> dict:
     rev, start = _find(df, PAT_REVENUE), _find(df, PAT_START)
     if rev is None or start is None:
         return _missing(d, PAT_REVENUE, PAT_START)
-    numeric_start = pd.api.types.is_numeric_dtype(df[start]) and not pd.api.types.is_bool_dtype(df[start])
-    stichtag = None if numeric_start else _stichtag(df)
-    if stichtag is None and not numeric_start:
-        return _no_values(d)
-    if pd.api.types.is_numeric_dtype(df[start]) and not pd.api.types.is_bool_dtype(df[start]):
+    parsed = _start_dates(df[start])
+    if parsed is None:
         months = _num(df[start])  # Laufzeit direkt in Monaten
     else:
-        parsed = _dates(df[start])
         if parsed.notna().sum() == 0:
             return _result(d, grund="Spalte für Kundenbeginn ist weder Datum noch Zahl (Monate)")
+        stichtag = _stichtag(df)
+        if stichtag is None:
+            return _no_values(d)
         months = (stichtag - parsed).dt.days / DAYS_PER_MONTH
     clv = (_num(df[rev]) * months)[months >= 0].dropna()
     if clv.empty:

@@ -235,3 +235,10 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Problem:** Falsche KPI-Zuordnung ohne Hinweis.
 - **Nachher:** Einzelne Wörter wie "user" oder "kunde" treffen keine KPI; "wie hoch ist die churn rate?" trifft die Churn Rate.
 - **Warum:** Lieber keine Zuordnung als eine falsche.
+
+### Fix-Runde 2: Ganzzahl-Datum und Satzzeichen
+- **Was:** Eine ganzzahlige Beginn-Spalte mit Werten zwischen 19000101 und 21001231 wird als Datum (`YYYYMMDD`) gelesen, sonst als Monate; `match_kpi` zerlegt Anfrage und Aliase mit `\w+` in Wörter.
+- **Vorher:** `20240101` galt als Laufzeit von gut 20 Millionen Monaten; "Was ist der ARPU?" und "kündigungsquote?" fanden keine KPI.
+- **Problem:** Absurde Zahl mit `berechenbar=True`; Satzzeichen blockierten die Zuordnung.
+- **Nachher:** Der CLV bleibt plausibel, und Satzzeichen stören nicht mehr (Umlaute bleiben erhalten).
+- **Warum:** Datumsangaben als Ganzzahl sind in CRM-Exporten üblich; Nutzer schreiben Fragen mit Fragezeichen.

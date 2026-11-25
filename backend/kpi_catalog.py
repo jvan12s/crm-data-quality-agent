@@ -3,6 +3,7 @@
 Die Berechnung selbst steht in backend/agents/kpi_agent.py; hier steht nur,
 welche Kennzahlen es gibt und wie man eine Nutzeranfrage einer Kennzahl zuordnet.
 """
+import re
 from dataclasses import dataclass, field
 
 
@@ -59,9 +60,14 @@ KPI_CATALOG: list[KpiDefinition] = [
 ]
 
 
-def _contains_words(text: str, phrase: str) -> bool:
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", str(text).casefold())
+
+
+def _contains_words(text: list[str], phrase: list[str]) -> bool:
     """True, wenn phrase als ganze Wortfolge in text vorkommt."""
-    return f" {phrase} " in f" {text} "
+    n = len(phrase)
+    return n > 0 and any(text[i:i + n] == phrase for i in range(len(text) - n + 1))
 
 
 def match_kpi(requested: str) -> KpiDefinition | None:
@@ -72,18 +78,20 @@ def match_kpi(requested: str) -> KpiDefinition | None:
        oder eine mehrwortige Anfrage als ganze Wortfolge in einem Alias.
        Einzelne Wörter wie "user" oder "kunde" treffen so keine KPI.
     """
-    q = " ".join(str(requested).strip().casefold().split())
+    q = _words(requested)
     if not q:
         return None
+    qs = " ".join(q)
     for kpi in KPI_CATALOG:
-        if q in [kpi.name.casefold()] + [a.casefold() for a in kpi.aliases]:
+        if qs in [" ".join(_words(n)) for n in [kpi.name] + kpi.aliases]:
             return kpi
-    if len(q) < 4:
+    if len(qs) < 4:
         return None
     for kpi in KPI_CATALOG:
-        for a in (x.casefold() for x in kpi.aliases):
-            if len(a) >= 4 and _contains_words(q, a):
+        for alias in kpi.aliases:
+            a = _words(alias)
+            if len(" ".join(a)) >= 4 and _contains_words(q, a):
                 return kpi
-            if " " in q and _contains_words(a, q):
+            if len(q) > 1 and _contains_words(a, q):
                 return kpi
     return None
