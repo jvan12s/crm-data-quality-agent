@@ -2,7 +2,7 @@
 
 Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach ist hier begründet, jeweils mit Was / Vorher / Problem / Nachher / Warum.
 
-## Task 1: Projektgerüst, Konfiguration, Test-Infrastruktur, CI
+## Task 1 – Projektgerüst, Konfiguration, Test-Infrastruktur, CI
 
 ### `__init__.py` umbenannt
 - **Was:** `backend/ __init__.py` und `backend/agents/ __init__.py` heißen jetzt `__init__.py`.
@@ -19,7 +19,7 @@ Ausgangspunkt ist Commit `fdaa701` mit Jans Originalcode. Jede Änderung danach 
 - **Warum:** Weniger Fläche für Fehler und eine ehrlichere Projektübersicht. Die Historie bleibt in Git erhalten.
 
 ### Konfigurierbares Modell (`backend/config.py`)
-- **Was:** Modellname, Ollama-URL und Ausgabeordner kommen aus Umgebungsvariablen (`OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OUTPUT_DIR`), `.env.example` dokumentiert sie.
+- **Was:** Modellname, Ollama-URL und Ausgabeordner kommen aus Umgebungsvariablen (`OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OUTPUT_DIR`), `.env.example` dokumentiert sie (nur als Übersicht; gesetzt werden sie in der Shell, z. B. per `export`, es wird keine `.env` geladen).
 - **Vorher:** `llm_model.py` hatte Modell und URL fest im Code.
 - **Problem:** Ein anderes Modell oder ein anderer Server erforderte eine Code-Änderung.
 - **Nachher:** Defaults bleiben gleich (`ministral-3:3b`, `http://localhost:11434`, `output`), sind aber per Umgebung überschreibbar.
