@@ -11,6 +11,8 @@ from backend.helper import (
     find_inconsistent_categories,
     is_protected_column,
     read_csv_with_sep,
+    safe_invoke,
+    take_llm_warnings,
     zscore_outlier_mask,
 )
 from typing import Dict
@@ -97,6 +99,7 @@ def _needs_fix(name: str, path: str, outlier_columns: list[str]) -> bool:
 
 
 def fix(state:DataReportState) -> dict:
+    take_llm_warnings()  # Reste früherer Aufrufe verwerfen
     # Arbeitskopie in den Output-Ordner (Rohdatei bleibt unverändert)
     out_dir = Path(config.OUTPUT_DIR)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -119,12 +122,16 @@ def fix(state:DataReportState) -> dict:
 
     fix_llm = model.bind_tools(tools_list)
     messages = [HumanMessage(content= preprocess_prompt.format(csv_path=state.raw_data, issues = state.issues, processed_data= processed_path))]
-    ai_msg = fix_llm.invoke(messages)
-    print("model invoke erfolgreich im preprocess agent")
+    ai_msg = safe_invoke(fix_llm, messages, context="Werkzeugauswahl der Bereinigung")
+    if ai_msg is None:
+        performed_action.append(
+            "Hinweis: Das Sprachmodell lieferte bei der Werkzeugauswahl eine fehlerhafte Antwort; "
+            "alle nötigen Bereinigungen wurden regelbasiert ausgeführt."
+        )
 
     # Tool-Aufrufe des LLM nur sammeln; erfundene Toolnamen werden ignoriert
     chosen: set[str] = {
-        call["name"] for call in getattr(ai_msg, "tool_calls", []) if call["name"] in tools
+        call["name"] for call in getattr(ai_msg, "tool_calls", None) or [] if call["name"] in tools
     }
 
     # Ausführung deterministisch in FIX_ORDER: vom LLM gewählt oder durch die Befunde nötig
@@ -149,7 +156,8 @@ def fix(state:DataReportState) -> dict:
         "performed_action": performed_action,
         "df_schema": schema,
         "df_summary": summary,
-        "df_profile": profile_text, 
+        "df_profile": profile_text,
+        "llm_warnings": take_llm_warnings(),
         }
 
 
