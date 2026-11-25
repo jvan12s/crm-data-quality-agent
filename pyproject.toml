@@ -1,7 +1,7 @@
 # Minimal-Metadaten: die CI führt `pip install .` aus, sobald diese Datei existiert.
 # Ohne [project] würde setuptools an den mehreren Top-Level-Ordnern scheitern.
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
