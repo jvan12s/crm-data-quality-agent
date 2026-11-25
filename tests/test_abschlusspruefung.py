@@ -174,7 +174,7 @@ def test_i3_abschneiden_ab_1000_und_endnullen_hoechstens_10_prozent():
     assert find_unverified_numbers("Wert 47", mittel(47.6), []) == ["47"]  # unter 1000: kein Abschneiden
 
 
-def test_i3_beispielreport_ohne_neue_markierungen(fake_llm, tmp_output):
+def test_i3_beispielreport_nur_echter_fund(fake_llm, tmp_output):
     from pathlib import Path
 
     result = _demo_run(fake_llm)
@@ -182,8 +182,8 @@ def test_i3_beispielreport_ohne_neue_markierungen(fake_llm, tmp_output):
     assert werte == [21.05, 86.78, 6644.19, 12.24]  # gleiche Zahlen wie im echten Lauf des Beispielreports
     doc = Path("docs/beispielreport.md").read_text(encoding="utf-8")
     summary = doc.split("## Zusammenfassung (KI-generiert)")[1].split("## Berechnete Kennzahlen")[0]
-    assert "⚠" not in summary
-    assert _check(summary, result) == []
+    assert summary.count("⚠") == 1  # genau der echte Fund "80 %"
+    assert _check(summary, result) == ["80 %"]
 
 
 # --- I4: Absturzpfade durch Modellausgaben -----------------------------------------------------
