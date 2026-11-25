@@ -229,3 +229,21 @@ def test_i4_output_parser_exception_faellt_zurueck(fake_llm):
     out = check(DataReportState(raw_data=DEMO))
     assert out["issues"] == base["issues"]
     assert any("Werkzeugauswahl" in w for w in out["llm_warnings"])
+
+
+# --- I5: Median je Kategorie ----------------------------------------------------------------------
+
+def test_i5_je_kategorie_mit_mittelwert_und_median(tmp_path):
+    p = tmp_path / "k.csv"
+    pd.DataFrame({"segment": ["A", "A", "A", "B", "B"],
+                  "einlagen_eur": [100.0, 200.0, 2_500_000.0, 50.0, 70.0]}).to_csv(p, sep=";", index=False)
+    per = compute_kpis(str(p), [])["je_kategorie"]["segment"]["einlagen_eur"]
+    assert per["A"] == {"mittelwert": 833433.33, "median": 200.0}
+    assert per["B"] == {"mittelwert": 60.0, "median": 60.0}
+
+
+def test_i5_analyse_prompt_nennt_median_fuer_gruppenvergleiche():
+    from backend.templates.analyze_template import Analyze_template
+
+    assert ("Für Vergleiche zwischen Gruppen den Median verwenden; Mittelwerte können durch einzelne "
+            "Extremwerte verzerrt sein.") in Analyze_template

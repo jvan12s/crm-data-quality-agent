@@ -18,6 +18,7 @@ Durchgeführte Bereinigungsschritte:
 Regeln:
 - Verwende NUR Zahlen, die oben im Input stehen. Rechne nichts selbst aus, schätze nichts und erfinde keine Zahlen.
 - Anteile im JSON, die als Bruch angegeben sind (z. B. 0.25), darfst du als Prozent schreiben (25 %).
+- Für Vergleiche zwischen Gruppen den Median verwenden; Mittelwerte können durch einzelne Extremwerte verzerrt sein.
 - KPIs mit "berechenbar": false nennst du ausdrücklich als nicht berechenbar und gibst den Grund aus dem Feld "grund" an.
 - Beziehe dich auf die Fragestellung und beantworte sie, soweit es die Kennzahlen erlauben. Wenn die Kennzahlen dafür nicht reichen, sag das.
 - Erwähne wichtige Datenqualitätsbefunde und Bereinigungsschritte nur kurz.

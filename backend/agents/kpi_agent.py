@@ -199,13 +199,15 @@ def _categories(df: pd.DataFrame) -> dict:
 
 
 def _per_category(df: pd.DataFrame, kategorien: dict, numerisch: dict) -> dict:
+    """Kategorie -> Zahlenspalte -> Ausprägung -> {"mittelwert", "median"} (Median robust gegen Extremwerte)."""
     out = {}
     for cat in kategorien:
         per = {}
         for num in numerisch:
-            means = df.groupby(cat)[num].mean().dropna()
-            if not means.empty:
-                per[num] = {str(k): _r(v) for k, v in means.items()}
+            stats = df.groupby(cat)[num].agg(["mean", "median"]).dropna(how="all")
+            if not stats.empty:
+                per[num] = {str(k): {"mittelwert": _r(row["mean"]), "median": _r(row["median"])}
+                            for k, row in stats.iterrows()}
         if per:
             out[cat] = per
     return out

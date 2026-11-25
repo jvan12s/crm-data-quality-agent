@@ -99,7 +99,8 @@ def test_kategorien_limit(tmp_path):
     res = compute_kpis(str(p), [])
     assert "viele" not in res["kategorien"]
     assert res["kategorien"]["wenige"] == {"a": 10, "b": 10}
-    assert res["je_kategorie"]["wenige"]["wert"] == {"a": 9.0, "b": 10.0}
+    assert res["je_kategorie"]["wenige"]["wert"] == {"a": {"mittelwert": 9.0, "median": 9.0},
+                                                    "b": {"mittelwert": 10.0, "median": 10.0}}
 
 
 def test_mini_csv(tmp_path):
