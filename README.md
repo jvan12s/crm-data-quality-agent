@@ -106,7 +106,11 @@ Tipp: Vor einer Live-Demo einmal durchlaufen lassen, damit das Modell warm ist.
 
 ## Entstehung
 
-Die ursprüngliche Version (Dezember 2025 bis März 2026) war ein Lernprojekt zu LangGraph (StateGraph), Tool-Calling und lokalen LLMs. Sie arbeitete mit externen Testdaten, die nicht veröffentlicht sind; sie wurden durch einen generierten Demo-Datensatz ersetzt. Die Überarbeitung im November 2026 behob Fehler und ergänzte fehlende Bausteine (u. a. Tests, CI, Zahlenprüfung, Oberfläche). Jede Änderung ist in [docs/AENDERUNGSPROTOKOLL.md](docs/AENDERUNGSPROTOKOLL.md) begründet. Die Überarbeitung entstand mit KI-Unterstützung (Claude) und wurde von mir geprüft.
+Die ursprüngliche Version (Dezember 2025 bis März 2026) war ein Lernprojekt zu LangGraph (StateGraph), Tool-Calling und lokalen LLMs. Sie arbeitete mit externen Testdaten, die nicht veröffentlicht sind; sie wurden durch einen generierten Demo-Datensatz ersetzt. Die Überarbeitung im November 2026 behob Fehler und ergänzte fehlende Bausteine (u. a. Tests, CI, Zahlenprüfung, Oberfläche). Jede Änderung ist in [docs/AENDERUNGSPROTOKOLL.md](docs/AENDERUNGSPROTOKOLL.md) begründet. Die Überarbeitung entstand mit KI-Unterstützung (Claude).
+
+## Lizenz
+
+MIT – siehe [LICENSE](LICENSE).
 
 <details>
 <summary>English summary</summary>
@@ -115,6 +119,6 @@ Die ursprüngliche Version (Dezember 2025 bis März 2026) war ein Lernprojekt zu
 
 Run it with `streamlit run frontend/app.py` or `scripts/run_pipeline.py`. On an Intel Mac with 16 GB RAM (CPU only) a full run takes about 126-139 s with a warm model and 207-228 s with a cold one.
 
-Limitations: the small model sometimes emits malformed tool calls (rule-based procedures take over in the check and cleaning steps; if the summary call fails, the report says so and keeps all computed KPIs), the number check validates numbers but not conclusions, the KPI catalog is fixed (6 KPIs), CSV only, CPU runtime. The original version (Dec 2025 - Mar 2026) was a learning project; the November 2026 revision was done with AI assistance (Claude), is documented change by change in `docs/AENDERUNGSPROTOKOLL.md` and was reviewed by the author.
+Limitations: the small model sometimes emits malformed tool calls (rule-based procedures take over in the check and cleaning steps; if the summary call fails, the report says so and keeps all computed KPIs), the number check validates numbers but not conclusions, the KPI catalog is fixed (6 KPIs), CSV only, CPU runtime. The original version (Dec 2025 - Mar 2026) was a learning project; the November 2026 revision was done with AI assistance (Claude), and is documented change by change in `docs/AENDERUNGSPROTOKOLL.md`. Licensed under MIT.
 
 </details>
